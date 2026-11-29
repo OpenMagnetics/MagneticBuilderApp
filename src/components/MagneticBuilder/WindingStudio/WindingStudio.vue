@@ -8,7 +8,7 @@
 // P0 scope: read-only parity view + hover/selection + color-by-winding.
 // Gated by magneticBuilderSettings.enableWindingStudio.
 import { computed, ref, watch, onMounted, onBeforeUnmount } from 'vue';
-import { buildStudioModel, buildConnectionViews, windingColor, annularSectorPath, woundDistanceToAngleDeg, wiresEqual, needsPainterOutline, parsePainterFerriteOutline } from './geometry.js';
+import { buildStudioModel, buildConnectionViews, windingColor, annularSectorPath, woundDistanceToAngleDeg, wiresEqual, needsPainterOutline, parsePainterFerriteOutline, pushNeighbourRects } from './geometry.js';
 import { waitForMkf, applyRealWindingGeometrySetting } from '/WebSharedComponents/assets/js/mkfRuntime';
 import { useSettingsStore } from '/src/stores/settings';
 import { reportNotice } from '/WebSharedComponents/assets/js/notices.js';
@@ -1352,6 +1352,60 @@ const transformDrag = ref(null); // {mode, section, startX, startY, sx, sy, rect
 
 const transformRect = computed(() => transformDrag.value?.rect ?? transformTarget.value?.rect ?? null);
 
+// Outlines of the sections the drag is pushing aside, by name (ABT #2598): drawn where
+// they will go, so the release does not surprise.
+const transformPushedRects = computed(() => Object.fromEntries(
+    (transformDrag.value?.pushed ?? []).map((entry) => [entry.name, entry.rect])));
+
+/** The other conduction sections of `section`'s winding window, as {name, rect}. */
+function windowNeighbours(section) {
+    return model.value.sections
+        .filter((other) => other.type === 'conduction' && other.name !== section.name
+            && other.windingWindow === section.windingWindow)
+        .map((other) => ({ name: other.name, rect: other.rect }));
+}
+
+/**
+ * A rectangle drawn into its neighbours pushes them aside (ABT #2598): the drag's
+ * rectangle as it may be placed and the neighbours' new rectangles, or the drag's
+ * previous state when the dragged section would be squeezed below its minimum.
+ */
+function applyNeighbourPush(drag_, rect) {
+    const window = model.value.windows.find((w) => w.index === drag_.section.windingWindow) ?? model.value.windows[0];
+    if (window == null) {
+        return { rect, pushed: [] };
+    }
+    const result = pushNeighbourRects(rect, drag_.section.rect, drag_.mode, windowNeighbours(drag_.section), window.rect);
+    return result ?? { rect: drag_.rect, pushed: drag_.pushed ?? [] };
+}
+
+/** The gaps a rectangle leaves to its window's walls along the margin axis, in m (see endTransformDrag). */
+function rectMargin(rect, windingWindow) {
+    const window = model.value.windows.find((w) => w.index === windingWindow) ?? model.value.windows[0];
+    if (window == null) {
+        return null;
+    }
+    const contiguous = (window.sectionsOrientation ?? 'overlapping') === 'contiguous';
+    const beforeGap = contiguous
+        ? Math.max(0, rect.x - window.rect.x)
+        : Math.max(0, rect.y - window.rect.y);
+    const afterGap = contiguous
+        ? Math.max(0, window.rect.x + window.rect.width - (rect.x + rect.width))
+        : Math.max(0, window.rect.y + window.rect.height - (rect.y + rect.height));
+    return [
+        beforeGap < 0.05 ? 0 : beforeGap / MARGIN_MM,
+        afterGap < 0.05 ? 0 : afterGap / MARGIN_MM,
+    ];
+}
+
+/** A studio rectangle (mm, y down) as the centre-based MAS section geometry (m). */
+function rectToSectionGeometry(rect) {
+    return {
+        coordinates: [(rect.x + rect.width / 2) / MARGIN_MM, -(rect.y + rect.height / 2) / MARGIN_MM],
+        dimensions: [rect.width / MARGIN_MM, rect.height / MARGIN_MM],
+    };
+}
+
 function transformThickness() {
     const rect = transformRect.value;
     // Slim edges: half of this extends OUTSIDE the rect and must not blanket
@@ -1411,6 +1465,7 @@ function startTransformDrag(mode, event) {
         rect: { ...section.rect },
         candidates: snapCandidates(section),
         guides: { x: null, y: null },
+        pushed: [],
     };
 }
 
@@ -1499,8 +1554,10 @@ function moveTransformDrag(event) {
             break;
         }
     }
+    const pushedAside = applyNeighbourPush(drag_, rect);
     drag_.guides = guides;
-    drag_.rect = rect;
+    drag_.rect = pushedAside.rect;
+    drag_.pushed = pushedAside.pushed;
 }
 
 // ---------------------------------------------------------------------------
@@ -1762,27 +1819,16 @@ function endTransformDrag() {
     // margin at all, so it kept whatever it had before — top/bottom gaps from
     // an overlapping layout — which then drew as left/right tape across the
     // whole window.
-    const window = model.value.windows.find((w) => w.index === drag_.section.windingWindow) ?? model.value.windows[0];
-    let margin = null;
-    if (window != null) {
-        const contiguous = (window.sectionsOrientation ?? 'overlapping') === 'contiguous';
-        const beforeGap = contiguous
-            ? Math.max(0, rect.x - window.rect.x)
-            : Math.max(0, rect.y - window.rect.y);
-        const afterGap = contiguous
-            ? Math.max(0, window.rect.x + window.rect.width - (rect.x + rect.width))
-            : Math.max(0, window.rect.y + window.rect.height - (rect.y + rect.height));
-        margin = [
-            beforeGap < 0.05 ? 0 : beforeGap / MARGIN_MM,
-            afterGap < 0.05 ? 0 : afterGap / MARGIN_MM,
-        ];
-    }
-    // SVG mm (y flipped) -> physical meters, center-based like MAS sections.
+    // The sections it pushed aside are drawn rectangles too, with their own margins (ABT #2598).
     emit('resizeSectionRect', {
         sectionName: drag_.section.name,
-        coordinates: [(rect.x + rect.width / 2) / MARGIN_MM, -(rect.y + rect.height / 2) / MARGIN_MM],
-        dimensions: [rect.width / MARGIN_MM, rect.height / MARGIN_MM],
-        margin,
+        ...rectToSectionGeometry(rect),
+        margin: rectMargin(rect, drag_.section.windingWindow),
+        pushed: (drag_.pushed ?? []).map((entry) => ({
+            sectionName: entry.name,
+            ...rectToSectionGeometry(entry.rect),
+            margin: rectMargin(entry.rect, drag_.section.windingWindow),
+        })),
     });
 }
 </script>
@@ -2061,7 +2107,7 @@ function endTransformDrag() {
                         />
                         <rect
                             v-else
-                            v-bind="section.rect"
+                            v-bind="transformPushedRects[section.name] ?? section.rect"
                             fill="transparent"
                             :stroke="selectedSection === section.name ? '#ffffff' : (section.type === 'conduction' ? '#ffffff55' : 'transparent')"
                             :stroke-dasharray="selectedSection === section.name ? 'none' : '4 3'"

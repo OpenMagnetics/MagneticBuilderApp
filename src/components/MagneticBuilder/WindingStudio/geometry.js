@@ -856,3 +856,108 @@ export function windingColor(windingNames, windingName) {
     const index = windingNames.indexOf(windingName);
     return WINDING_PALETTE[(index < 0 ? 0 : index) % WINDING_PALETTE.length];
 }
+
+// ---------------------------------------------------------------------------
+// ABT #2598: a section drawn into its neighbour pushes the neighbour aside.
+// The free transform used to accept a rectangle on top of the next section; the
+// winder then placed the two sections' turns on each other, the core-loss step
+// refused the overlap, and the covered boundary handle could not be grabbed
+// (Alf, 2026-11-29: "push neighbour aside").
+//
+// `rect` is the dragged section's new rectangle and `original` its rectangle
+// before the drag (studio mm, y down). `mode` is the transform handle: 'e', 'w',
+// 'n', 's' or 'move'. `others` are the other conduction sections of the same
+// winding window as {name, rect}; `windowRect` is that window.
+// Sections ahead of the drag that it overlaps move along the drag direction,
+// and push the ones ahead of them in turn. A section driven against the window
+// wall shrinks, down to `minimumFraction` of its size; only when every section
+// ahead is at that size does the dragged edge stop. Returns the dragged
+// rectangle as it may be placed and the moved sections' new rectangles, or null
+// when the dragged section itself would end smaller than `minimumFraction` of
+// its original size.
+// ---------------------------------------------------------------------------
+export function pushNeighbourRects(rect, original, mode, others, windowRect, minimumFraction = 0.2) {
+    let axis;
+    let sign;
+    if (mode === 'e' || mode === 'w') {
+        axis = 'x';
+        sign = mode === 'e' ? 1 : -1;
+    }
+    else if (mode === 'n' || mode === 's') {
+        axis = 'y';
+        sign = mode === 's' ? 1 : -1;
+    }
+    else {
+        const dx = rect.x - original.x;
+        const dy = rect.y - original.y;
+        axis = Math.abs(dx) >= Math.abs(dy) ? 'x' : 'y';
+        sign = Math.sign(axis === 'x' ? dx : dy);
+    }
+    const placed = { ...rect };
+    if (sign === 0) {
+        return { rect: placed, pushed: [] };
+    }
+    const size = axis === 'x' ? 'width' : 'height';
+    const cross = axis === 'x' ? 'y' : 'x';
+    const crossSize = axis === 'x' ? 'height' : 'width';
+    const tolerance = 1e-6;
+    // Interval along the drag direction: u grows the way the drag goes.
+    const toInterval = (r) => (sign > 0
+        ? { a: r[axis], b: r[axis] + r[size] }
+        : { a: -(r[axis] + r[size]), b: -r[axis] });
+    const crossOverlaps = (r) => Math.min(r[cross] + r[crossSize], placed[cross] + placed[crossSize])
+        - Math.max(r[cross], placed[cross]) > tolerance;
+    const dragged = toInterval(placed);
+    const draggedCentre = (toInterval(original).a + toInterval(original).b) / 2;
+    const ahead = others
+        .filter((other) => crossOverlaps(other.rect))
+        .map((other) => ({ name: other.name, rect: other.rect, ...toInterval(other.rect), minimum: other.rect[size] * minimumFraction }))
+        .filter((other) => (other.a + other.b) / 2 > draggedCentre)
+        .sort((left, right) => left.a - right.a);
+    let front = dragged.b;
+    for (const other of ahead) {
+        if (other.a < front - tolerance) {
+            const shift = front - other.a;
+            other.a += shift;
+            other.b += shift;
+        }
+        front = Math.max(front, other.b);
+    }
+    const wall = toInterval(windowRect).b;
+    let limit = wall;
+    for (let index = ahead.length - 1; index >= 0; index--) {
+        const other = ahead[index];
+        if (other.b > limit + tolerance) {
+            other.b = limit;
+            if (other.b - other.a < other.minimum) {
+                other.a = other.b - other.minimum;
+            }
+        }
+        limit = Math.min(limit, other.a);
+    }
+    // With nothing ahead the drag is free, as before (the window walls are not this rule's).
+    if (ahead.length > 0 && dragged.b > limit + tolerance) {
+        const excess = dragged.b - limit;
+        dragged.b -= excess;
+        if (mode === 'move') {
+            dragged.a -= excess;
+        }
+        if (dragged.b - dragged.a < original[size] * minimumFraction - tolerance) {
+            return null;
+        }
+    }
+    const fromInterval = (interval, r) => {
+        const out = { ...r };
+        out[size] = interval.b - interval.a;
+        out[axis] = sign > 0 ? interval.a : -interval.b;
+        return out;
+    };
+    const pushed = [];
+    for (const other of ahead) {
+        const moved = fromInterval(other, other.rect);
+        if (Math.abs(moved[axis] - other.rect[axis]) > tolerance || Math.abs(moved[size] - other.rect[size]) > tolerance) {
+            pushed.push({ name: other.name, rect: moved });
+        }
+    }
+    return { rect: fromInterval(dragged, placed), pushed };
+}

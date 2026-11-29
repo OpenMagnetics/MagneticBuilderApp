@@ -984,38 +984,45 @@ export default {
                 && y - height / 2 >= window.coordinates[1] - window.height / 2 - tolerance
                 && y + height / 2 <= window.coordinates[1] + window.height / 2 + tolerance;
         },
-        async resizeSectionRectFromStudio({ sectionName, coordinates, dimensions, margin = null }) {
+        async resizeSectionRectFromStudio({ sectionName, coordinates, dimensions, margin = null, pushed = [] }) {
             // Winding-studio free transform: write the custom rectangle into the
             // section and re-flow layers+turns INSIDE it. The rectangle's gaps to
             // the window walls arrive as the section's margins (tape), kept in
-            // dataPerSection so they ride every future wind.
+            // dataPerSection so they ride every future wind. The neighbours the
+            // drag pushed aside (ABT #2598) arrive in `pushed` and are drawn
+            // rectangles from then on, the same way.
             if (this.readOnly || this.placingWinding) {
                 return;
             }
             const coil = deepCopy(this.masStore.mas.magnetic.coil);
-            const section = (coil.sectionsDescription ?? []).find((candidate) => candidate.name === sectionName);
-            if (section == null) {
-                return;
-            }
-            section.coordinates = coordinates;
-            section.dimensions = dimensions;
-            // Stale layer count from the previous wind would prevent re-packing
-            // into the new rectangle (wind_by_layers honors it when present).
-            section.numberLayers = null;
-            if (margin != null) {
-                section.margin = margin;
-                const sectionIndex = this.conductiveSections.findIndex((candidate) => candidate.name === sectionName);
-                if (sectionIndex >= 0 && this.localData.dataPerSection[sectionIndex] != null) {
-                    this.localData.dataPerSection[sectionIndex].topOrLeftMargin = margin[0];
-                    this.localData.dataPerSection[sectionIndex].bottomOrRightMargin = margin[1];
-                }
+            const drawn = [{ sectionName, coordinates, dimensions, margin }, ...pushed];
+            const sections = drawn.map((entry) => (coil.sectionsDescription ?? []).find((candidate) => candidate.name === entry.sectionName));
+            const missing = drawn.filter((entry, index) => sections[index] == null).map((entry) => entry.sectionName);
+            if (missing.length > 0) {
+                throw new Error(`Winding studio: the coil has no section named ${missing.join(', ')} to draw`);
             }
             // Pin the drawn rectangle: every subsequent full wind re-imposes it
             // (the engine applies pins after compaction), so the custom layout
             // survives turns/wire/proportion/margin edits. The window shape rides
             // along so the pin only ever applies to the geometry it was drawn on.
             const windowShape = effectiveBobbin(this.masStore.mas.magnetic.coil?.bobbin)?.processedDescription?.windingWindows?.[0]?.shape ?? null;
-            this.windingStudioStore.setCustomSectionRect(sectionName, { coordinates, dimensions, windowShape });
+            drawn.forEach((entry, index) => {
+                const section = sections[index];
+                section.coordinates = entry.coordinates;
+                section.dimensions = entry.dimensions;
+                // Stale layer count from the previous wind would prevent re-packing
+                // into the new rectangle (wind_by_layers honors it when present).
+                section.numberLayers = null;
+                if (entry.margin != null) {
+                    section.margin = entry.margin;
+                    const sectionIndex = this.conductiveSections.findIndex((candidate) => candidate.name === entry.sectionName);
+                    if (sectionIndex >= 0 && this.localData.dataPerSection[sectionIndex] != null) {
+                        this.localData.dataPerSection[sectionIndex].topOrLeftMargin = entry.margin[0];
+                        this.localData.dataPerSection[sectionIndex].bottomOrRightMargin = entry.margin[1];
+                    }
+                }
+                this.windingStudioStore.setCustomSectionRect(entry.sectionName, { coordinates: entry.coordinates, dimensions: entry.dimensions, windowShape });
+            });
             this.placingWinding = true;
             try {
                 const coreColumns = this.masStore.mas.magnetic.core?.processedDescription?.columns ?? null;
