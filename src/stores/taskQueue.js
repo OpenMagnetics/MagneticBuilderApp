@@ -292,6 +292,12 @@ export const useTaskQueueStore = defineStore('magneticBuilderTaskQueue', {
             this.coreChangeRefusal = '';
         },
 
+        // A core change made in the core panel is complete: the new core is in the store with the bobbin
+        // built for it (ABT #2490). `coilCleared` says the bobbin changed and the coil's turns were dropped,
+        // so a wind follows; otherwise the coil kept its turns, which fit the same bobbin on the new core.
+        coreChangeApplied(coilCleared) {
+        },
+
         async checkAndFixMas(mas) {
             // Pass 'this' (the taskQueueStore) so checkAndFixMas uses masAutocomplete
             // which properly JSON stringifies before calling the worker

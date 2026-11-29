@@ -376,6 +376,7 @@ export default {
                                     this.masStore.mas.magnetic.coil.sectionsDescription = null;
                                 }
                                 this.endCoreChange();
+                                this.taskQueueStore.coreChangeApplied(this.masStore.mas.magnetic.coil.turnsDescription == null);
                                 // Note: BasicCoilSelector listens for bobbinFromCoreShapeGenerated
                                 // and will automatically trigger rewinding
                             })
@@ -425,6 +426,7 @@ export default {
                                             this.masStore.mas.magnetic.coil.sectionsDescription = null;
                                         }
                                         this.endCoreChange();
+                                        this.taskQueueStore.coreChangeApplied(this.masStore.mas.magnetic.coil.turnsDescription == null);
                                     })
                                     .catch((error) => this.refuseCoreChange(error));
                                 }

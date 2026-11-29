@@ -176,12 +176,31 @@ export default {
                         const core = args[1];
                         this.coreEffectiveParameters = core.processedDescription.effectiveParameters;
                         this.dataUptoDate = false;
+                        // A core change made in the core panel builds a new bobbin next, and the coil in the
+                        // store still holds the turns wound on the previous core: priced now, a P 100/30 was
+                        // given the turns of a P 14/8 and MKF refused them (ABT #2490). Whether a bobbin is
+                        // being rebuilt is set by the core panel in its own handler of this same action, which
+                        // runs before or after this one depending on the layout's mount order, so it is read
+                        // once every handler has run. The completed change (coreChangeApplied) or the wind
+                        // after it prices the core instead.
                         if (this.enableAutoSimulation) {
-                            this.calculateCoreLosses();
+                            Promise.resolve().then(() => {
+                                if (!this.taskQueueStore.bobbinRegenerationPending) {
+                                    this.calculateCoreLosses();
+                                }
+                            });
                         }
                     }
                     else {
                         console.error(args[1])
+                    }
+                }
+                if (name == "coreChangeApplied") {
+                    const coilCleared = args[0];
+                    // A cleared coil is wound again, and "wound" prices the core then; a kept coil sits on the
+                    // same bobbin, so its turns fit the new core and it is priced now.
+                    if (!coilCleared && this.enableAutoSimulation) {
+                        this.calculateCoreLosses();
                     }
                 }
                 if (name == "numberTurnsUpdated") {
