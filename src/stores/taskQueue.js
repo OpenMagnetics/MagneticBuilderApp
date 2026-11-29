@@ -2290,15 +2290,32 @@ export const useTaskQueueStore = defineStore('magneticBuilderTaskQueue', {
                 throw new Error(message);
             }
 
-            if (result.startsWith("Exception")) {
-                setTimeout(() => {this.insulationThicknessRead(false, result);}, this.task_standard_response_delay);
-                throw new Error(result);
+            // The engine answers the thickness as a JSON number, or {error: {code, message}} with MKF's ErrorCode
+            // (null for an error that is not an OpenMagnetics exception). The code travels on the thrown error,
+            // so callers decide on it, never on the message (ABT #2478).
+            let answer;
+            try {
+                answer = JSON.parse(result);
             }
-            else {
-                const thickness = JSON.parse(result);
-                setTimeout(() => {this.insulationThicknessRead(true, thickness);}, this.task_standard_response_delay);
-                return thickness;
+            catch (parseError) {
+                answer = undefined;
             }
+            if (typeof answer === 'number') {
+                setTimeout(() => {this.insulationThicknessRead(true, answer);}, this.task_standard_response_delay);
+                return answer;
+            }
+            if (answer?.error == null || typeof answer.error.message !== 'string') {
+                // Not the engine's contract (an engine older than the coded answer, or a broken one): a
+                // failure all the same, reported in the Engine log with what the engine said.
+                const message = `Exception: the engine answered the thickness of the insulation ${isLayer ? 'layer' : 'section'} '${name}' with neither a number nor an error: ${result}`;
+                setTimeout(() => {this.insulationThicknessRead(false, message);}, this.task_standard_response_delay);
+                throw new Error(message);
+            }
+            const message = `Exception: ${answer.error.message}`;
+            setTimeout(() => {this.insulationThicknessRead(false, message);}, this.task_standard_response_delay);
+            const error = new Error(message);
+            error.code = answer.error.code;
+            throw error;
         },
 
         sectionsAndLayersFittingChecked(success = true, dataOrMessage = '') {

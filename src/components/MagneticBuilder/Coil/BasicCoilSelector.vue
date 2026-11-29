@@ -362,7 +362,7 @@ export default {
         if (this.$stateStore.loadingDesign) {
             this.releaseLoadingDesignSoon();
             if (this.coilIsWound()) {
-                this._localDataRead.then(() => this.keepStoredCoilLayout(), this.localDataReadFailed);
+                this._localDataRead.then(() => this.keepStoredCoilLayout(), (error) => this.storedCoilLayoutUnreadable(error));
             }
             else {
                 this._localDataRead.catch(this.localDataReadFailed);
@@ -387,7 +387,7 @@ export default {
                     const localDataRead = this.assignLocalData(this.masStore.mas.magnetic);
                     if (this.coilIsWound()) {
                         this.getProportionsAndPattern(this.masStore.mas.magnetic.coil);
-                        localDataRead.then(() => this.keepStoredCoilLayout(), this.localDataReadFailed);
+                        localDataRead.then(() => this.keepStoredCoilLayout(), (error) => this.storedCoilLayoutUnreadable(error));
                     }
                     else {
                         localDataRead.catch(this.localDataReadFailed);
@@ -1439,6 +1439,12 @@ export default {
                         this.historyStore.addToHistory(this.masStore.mas, this._studioGestureKey);
                         this._studioGestureKey = null;
                         this.tryingToSend = false;
+                        // A stored layout MKF could not read was replaced by this wind: read the
+                        // insulation thicknesses of the new coil, which clears the failed read (ABT #2478).
+                        if (this._rereadAfterRewind) {
+                            this._rereadAfterRewind = false;
+                            this.assignLocalData(this.masStore.mas.magnetic).catch(this.localDataReadFailed);
+                        }
                     })
                     .catch(error => {
                         console.error(error);
@@ -1565,6 +1571,21 @@ export default {
         // knob keeps its previous value, so say which read it was.
         localDataReadFailed(error) {
             console.error('[BasicCoilSelector] the insulation thicknesses of the coil could not be read from MKF:', error);
+        },
+        // A coil loaded wound whose stored layout MKF calls not processed (COIL_NOT_PROCESSED: e.g. an
+        // insulation section with no layers, saved by an older engine) cannot be kept: it is wound again from
+        // the coil's own settings, and the Engine log says so (Alf, 2026-11-29, ABT #2478). The insulation
+        // thicknesses it could not give keep the panel's values. Any other failure is reported as before.
+        storedCoilLayoutUnreadable(error) {
+            if (error?.code !== 'COIL_NOT_PROCESSED') {
+                this.localDataReadFailed(error);
+                return;
+            }
+            // The reason is already in the Engine log, from the failed read.
+            reportNotice('WARNING', 'Winding', "The coil's stored layout could not be used, so the coil was wound again from its settings.");
+            this.storedCoilLayoutStore.drop(this.masStore.$id);
+            this._rereadAfterRewind = true;
+            this.tryToWind();
         },
         // Reads the panel's knobs back from the coil. The insulation thicknesses come from MKF,
         // which measures them on the coil's geometry; the returned promise settles once they
