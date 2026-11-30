@@ -362,7 +362,7 @@ export default {
         if (this.$stateStore.loadingDesign) {
             this.releaseLoadingDesignSoon();
             if (this.coilIsWound()) {
-                this._localDataRead.then(() => this.keepStoredCoilLayout(), (error) => this.storedCoilLayoutUnreadable(error));
+                this.decideStoredCoilLayout(this._localDataRead);
             }
             else {
                 this._localDataRead.catch(this.localDataReadFailed);
@@ -372,6 +372,11 @@ export default {
         }
         else {
             this._localDataRead.catch(this.localDataReadFailed);
+            // Coming back to a coil whose stored layout was kept (a reload, or back to the builder): the
+            // signature compares the insulation thicknesses read back from the coil, so winds wait for them.
+            if (this.storedCoilLayoutStore.signatureFor(this.masStore.$id) != null) {
+                this.holdWindsUntil(this._localDataRead.catch(() => {}));
+            }
             this.tryToWind();
         }
 
@@ -387,7 +392,7 @@ export default {
                     const localDataRead = this.assignLocalData(this.masStore.mas.magnetic);
                     if (this.coilIsWound()) {
                         this.getProportionsAndPattern(this.masStore.mas.magnetic.coil);
-                        localDataRead.then(() => this.keepStoredCoilLayout(), (error) => this.storedCoilLayoutUnreadable(error));
+                        this.decideStoredCoilLayout(localDataRead);
                     }
                     else {
                         localDataRead.catch(this.localDataReadFailed);
@@ -1284,6 +1289,17 @@ export default {
             // has changed (ABT #1838). Everything that asks for a wind ends up here, so
             // this one check covers the inputs' mount-time update events, the events
             // other panels fire as they mount, undo, and coming back to the builder.
+            // Until the loaded coil's stored layout is kept or refused, there is no signature to compare
+            // with: a wind asked for in that time (the inputs' mount-time updates) waits for the decision
+            // instead of winding over the stored layout (ABT #2478: it did, whenever the insulation
+            // thickness reads came in after the wind timer).
+            if (this._storedLayoutDecision != null) {
+                this._storedLayoutDecision.finally(() => {
+                    this.tryingToSend = false;
+                    this.tryToWind();
+                });
+                return;
+            }
             const storedLayoutSignature = this.storedCoilLayoutStore.signatureFor(this.masStore.$id);
             if (storedLayoutSignature != null) {
                 if (this.coilIsWound() && this.windInputsSignature() === storedLayoutSignature) {
@@ -1529,6 +1545,20 @@ export default {
                 windingStyleOverrides: this.windingStudioStore.windingStyleOverrides,
                 realWinding: this.realWindingSetting,
             }));
+        },
+        // A coil loaded wound: once the insulation thicknesses MKF reads are in, its stored layout is
+        // kept, or wound again if MKF cannot read it. wind() waits for this decision.
+        decideStoredCoilLayout(localDataRead) {
+            this.holdWindsUntil(localDataRead.then(() => this.keepStoredCoilLayout(), (error) => this.storedCoilLayoutUnreadable(error)));
+        },
+        // wind() compares the stored layout's signature only once this has settled.
+        holdWindsUntil(pending) {
+            const decision = pending.finally(() => {
+                if (this._storedLayoutDecision === decision) {
+                    this._storedLayoutDecision = null;
+                }
+            });
+            this._storedLayoutDecision = decision;
         },
         // The layout the loaded coil holds stands for the inputs the panel has just read
         // back from it. Nothing is wound; the panel still needs the coil's fill and fit.
