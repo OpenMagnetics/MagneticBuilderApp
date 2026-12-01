@@ -76,11 +76,16 @@ export default {
                 if (name == "numberTurnsCalculated") {
                     if (args[0]) {
                         const numberTurns = args[1];
-                        const dummyWinding = {
+                        // Show the calculated turns and write them through: a write of this
+                        // panel's previous value, still waiting in tryToAssign's debounce (the
+                        // mount-time clamp of 0 turns to 1), must not land over them. The
+                        // winding keeps its own parallels.
+                        const winding = {
                             numberTurns: numberTurns[this.windingIndex],
-                            numberParallels: 1,
+                            numberParallels: this.masStore.mas.magnetic.coil.functionalDescription[this.windingIndex].numberParallels,
                         }
-                        this.assignLocalData(dummyWinding);
+                        this.assignLocalData(winding);
+                        this.turnsUpdated();
                     }
                     else {
                         console.error(args[1])
@@ -88,8 +93,10 @@ export default {
                 }
                 if (name == "newWireCreated") {
                     if (args[0]) {
-                        // Update local data when wire is advised/created
+                        // Update local data when wire is advised/created, then announce the turns:
+                        // Core Info recomputes its losses only on numberTurnsUpdated.
                         this.assignLocalData(this.masStore.mas.magnetic.coil.functionalDescription[this.windingIndex]);
+                        this.turnsUpdated();
                     }
                 }
             });
@@ -102,6 +109,7 @@ export default {
             after(() => {
                 if (name == "historyPointerUpdated") {
                     this.assignLocalData(this.masStore.mas.magnetic.coil.functionalDescription[this.windingIndex])
+                    this.turnsUpdated();
                     this.blockingRebounds = true;
                     setTimeout(() => this.blockingRebounds = false, 10);
                 }
@@ -110,6 +118,7 @@ export default {
 
         try {
             this.assignLocalData(this.masStore.mas.magnetic.coil.functionalDescription[this.windingIndex])
+            this.turnsUpdated();
         }
         catch (error) {
             console.error(error);

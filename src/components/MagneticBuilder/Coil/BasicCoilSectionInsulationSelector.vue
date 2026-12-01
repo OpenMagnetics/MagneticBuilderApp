@@ -101,11 +101,15 @@ export default {
         // AFTER these Dimension inputs have read their value once. A Dimension
         // only re-reads on a forceUpdate bump, so without this it kept showing the
         // initial 0 and hid the spacer/margin. Bump whenever the selected
-        // section's margins change to a NEW value; the Dimension's own idempotent
-        // write-back produces the same string, so this doesn't loop.
+        // section's margins change to a NEW value. A refresh does not report back, so
+        // the new margins are checked against the window and announced here
+        // (marginUpdated -> the coil rewinds): a Winding Studio section drag re-flows
+        // through this.
         selectedSectionMargins() {
             if (!this.blockingRebounds) {
                 this.forceUpdate += 1;
+                this.topOrInnerMarginUpdated(this.selectedSectionIndex);
+                this.bottomOrOuterMarginUpdated(this.selectedSectionIndex);
             }
         },
     },
