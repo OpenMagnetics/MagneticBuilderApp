@@ -714,8 +714,8 @@ export default {
             this.infoMessage = message;
             setTimeout(() => { if (this.infoMessage === message) this.infoMessage = ''; }, 8000);
         },
+        // The errorMessage watcher sends it to the Engine log (or it is drawn inline): no console copy.
         showError(message) {
-            console.error(message);
             this.errorMessage = message;
             setTimeout(() => { if (this.errorMessage === message) this.errorMessage = ''; }, 10000);
         },
