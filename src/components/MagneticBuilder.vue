@@ -16,7 +16,7 @@ import { reportNotice, noticesShownInline } from '/WebSharedComponents/assets/js
 // exposed to the template as $setup, and $setup WINS over an Options API member
 // of the same name — with both called `layoutComponent`, `:is` received the
 // function instead of the component and rendered it as "[object Object]".
-import { layoutComponent as resolveLayoutComponent } from './MagneticBuilder/layouts/index.js'
+import { layoutComponent as resolveLayoutComponent, hostLayoutComponent } from './MagneticBuilder/layouts/index.js'
 
 /**
  * taskQueue actions whose failure is already presented where it belongs, so the
@@ -157,6 +157,12 @@ export default {
             type: Boolean,
             default: true,
         },
+        // A layout the host fixes instead of the one picked in Settings: the Build bench of the
+        // design-flow redesign ('bench'). Null shows the Settings choice.
+        layout: {
+            type: String,
+            default: null,
+        },
     },
     data() {
         const historyStore = useHistoryStore();
@@ -222,6 +228,7 @@ export default {
          * see layouts/layoutProps.js — so switching one never touches the design.
          */
         layoutComponent() {
+            if (this.layout != null) return hostLayoutComponent(this.layout);
             return resolveLayoutComponent(this.magneticBuilderSettingsStore.layout);
         },
         /**

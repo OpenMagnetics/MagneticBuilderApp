@@ -1,0 +1,88 @@
+/**
+ * The Build bench's structure: the parts of the magnetic, each with a one-line summary of what is set
+ * (design-flow redesign, Build stage). Pure functions of the MAS, so the summaries can be checked
+ * without a browser.
+ *
+ * A part that is not set says so ("not set"); nothing here invents a value for a missing field.
+ */
+
+/** The parts the bench shows, in order. Each has its editor in the layout. */
+export const BenchPart = Object.freeze({
+    Core: 'core',
+    Windings: 'windings',
+    Arrangement: 'arrangement',
+});
+
+// MAS gap types by the names the builder's gap editor shows.
+const GAP_TYPE_NAMES = { subtractive: 'ground', additive: 'spacer', residual: 'residual' };
+const gapTypeName = (type) => {
+    if (!(type in GAP_TYPE_NAMES)) throw new Error(`Unknown MAS gap type '${type}'`);
+    return GAP_TYPE_NAMES[type];
+};
+
+const nameOf = (value) => (typeof value === 'string' ? value : value?.name ?? null);
+const mm = (metres) => `${Number((metres * 1000).toPrecision(3))} mm`;
+const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+
+/** "Ground gap, 1.2 mm", "3 ground gaps, 0.4 mm each" or "No gap". */
+export function gapSummary(gapping) {
+    if (!Array.isArray(gapping)) return null;
+    const gaps = gapping.filter((gap) => gap.type !== 'residual');
+    if (gaps.length === 0) return 'No gap';
+    const types = [...new Set(gaps.map((gap) => gapTypeName(gap.type)))];
+    const lengths = [...new Set(gaps.map((gap) => gap.length))];
+    const type = types.length === 1 ? types[0] : 'mixed';
+    if (gaps.length === 1) return `${type[0].toUpperCase()}${type.slice(1)} gap, ${mm(gaps[0].length)}`;
+    return `${gaps.length} ${type} gaps, ${lengths.length === 1 ? `${mm(lengths[0])} each` : 'different lengths'}`;
+}
+
+export function coreSummary(mas) {
+    const core = mas?.magnetic?.core?.functionalDescription;
+    const shape = nameOf(core?.shape);
+    if (shape == null) return { set: false, lines: ['not set'] };
+    const material = nameOf(core.material) ?? 'no material';
+    const stacks = core.numberStacks ?? 1;
+    const lines = [`${shape}, ${material}${stacks > 1 ? `, ${stacks} stacks` : ''}`];
+    const gap = gapSummary(core.gapping);
+    if (gap != null) lines.push(gap);
+    return { set: true, lines };
+}
+
+/** One entry per winding: its name, turns and parallels, and its wire. */
+export function windingSummaries(mas) {
+    const windings = mas?.magnetic?.coil?.functionalDescription;
+    if (!Array.isArray(windings) || windings.length === 0) return [];
+    return windings.map((winding, index) => {
+        const wire = winding.wire;
+        const wireName = nameOf(wire) ?? (wire?.type ? `${wire.type} wire` : null);
+        return {
+            index,
+            name: winding.name ?? `Winding ${index + 1}`,
+            turns: `${plural(winding.numberTurns, 'turn', 'turns')}, ${plural(winding.numberParallels, 'parallel', 'parallels')}`,
+            wire: wireName ?? 'no wire',
+        };
+    });
+}
+
+export function windingsSummary(mas) {
+    const windings = windingSummaries(mas);
+    if (windings.length === 0) return { set: false, lines: ['not set'] };
+    return { set: windings.every((w) => w.wire !== 'no wire'), lines: windings.map((w) => `${w.name}: ${w.turns}, ${w.wire}`) };
+}
+
+export function arrangementSummary(mas) {
+    const coil = mas?.magnetic?.coil;
+    if (coil?.turnsDescription == null) return { set: false, lines: ['not wound yet'] };
+    const sections = (coil.sectionsDescription ?? []).filter((s) => s.type === 'conduction').length;
+    const layers = (coil.layersDescription ?? []).filter((l) => l.type === 'conduction').length;
+    return { set: true, lines: [`${plural(sections, 'section', 'sections')}, ${plural(layers, 'layer', 'layers')}, ${plural(coil.turnsDescription.length, 'turn', 'turns')} placed`] };
+}
+
+/** The bench's structure: [{ part, title, set, lines }]. */
+export function benchStructure(mas) {
+    return [
+        { part: BenchPart.Core, title: 'Core and gap', ...coreSummary(mas) },
+        { part: BenchPart.Windings, title: 'Windings and wires', ...windingsSummary(mas) },
+        { part: BenchPart.Arrangement, title: 'Arrangement and insulation', ...arrangementSummary(mas) },
+    ];
+}

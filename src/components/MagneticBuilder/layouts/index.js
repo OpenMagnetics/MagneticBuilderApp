@@ -4,6 +4,7 @@ import LayoutRosano from './LayoutRosano.vue'
 import LayoutCockpit from './LayoutCockpit.vue'
 import LayoutCompare from './LayoutCompare.vue'
 import LayoutPlanar from './LayoutPlanar.vue'
+import LayoutBench from './LayoutBench.vue'
 
 /**
  * The builder's layouts (ABT #1121).
@@ -86,4 +87,19 @@ export function layoutComponent(key) {
 
 export function isKnownLayout(key) {
     return resolveLayoutKey(key) in BUILDER_LAYOUTS;
+}
+
+/**
+ * Layouts a host fixes through MagneticBuilder's `layout` prop, never offered in Settings: the Build
+ * bench is a page of its own in the design-flow redesign, reached by its route, not a preference.
+ */
+export const HOST_LAYOUTS = {
+    bench: LayoutBench,
+};
+
+export function hostLayoutComponent(key) {
+    if (!(key in HOST_LAYOUTS)) {
+        throw new Error(`Unknown host layout '${key}'; expected one of ${Object.keys(HOST_LAYOUTS).join(', ')}.`);
+    }
+    return HOST_LAYOUTS[key];
 }
