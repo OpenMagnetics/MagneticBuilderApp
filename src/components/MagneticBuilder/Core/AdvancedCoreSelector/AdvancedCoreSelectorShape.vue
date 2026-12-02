@@ -773,14 +773,14 @@ export default {
     padding-bottom: 0.1rem !important;
 }
 
-/* Inline Technical Drawing: clickable to enlarge, and never taller than 60% of
- * the viewport — two stacked views (front + top) each capped at ~30vh and
- * scaled down proportionally (viewBox preserves aspect ratio). */
+/* Inline Technical Drawing: clickable to enlarge, drawn at the column's width.
+ * No height cap: MVB++ draws its labels in pixels of that width, and a cap
+ * shrank tall drawings (PQ, P, RM front views with 5-6 dimension tiers) to
+ * about 45 %, with 4-5 px labels. */
 .tech-drawing-clickable {
     cursor: pointer;
 }
 .tech-drawing-clickable :deep(.Core2DVisualizer svg) {
-    max-height: 30vh;
     height: auto;
     width: auto;
     max-width: 100%;
@@ -858,7 +858,8 @@ export default {
 .tech-drawing-zoom-inner {
     transform-origin: 0 0;
     width: 100%;
-    will-change: transform;
+    /* No will-change: transform here. With it, Chrome and Edge rasterize the drawing once at its
+       100% size and stretch that bitmap when zoomed, so the labels blur. */
 }
 /* Base size of the two stacked views at 100% — fills most of the tall modal. */
 .tech-drawing-zoom-inner svg {
