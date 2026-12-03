@@ -1436,6 +1436,7 @@ export default {
                     this.taskQueueStore.wind(inputCoil, this.localData.repetitions, this.localData.proportionPerWinding, pattern, margins, coreColumns, customSectionRects, compactEnabled).then((coil) => {
                         if (JSON.stringify(this.masStore.mas.magnetic.coil.functionalDescription) !== windingsAtStart) {
                             this.tryingToSend = false;
+                            this._windAgain = false;
                             this.tryToWind();
                             return;
                         }
@@ -1454,7 +1455,7 @@ export default {
                         // one drag coalesces into a single undo step.
                         this.historyStore.addToHistory(this.masStore.mas, this._studioGestureKey);
                         this._studioGestureKey = null;
-                        this.tryingToSend = false;
+                        this.windEnded();
                         // A stored layout MKF could not read was replaced by this wind: read the
                         // insulation thicknesses of the new coil, which clears the failed read (ABT #2478).
                         if (this._rereadAfterRewind) {
@@ -1464,7 +1465,7 @@ export default {
                     })
                     .catch(error => {
                         console.error(error);
-                        this.tryingToSend = false;
+                        this.windEnded();
                     });
                 }
                 catch (e) {
@@ -1485,6 +1486,14 @@ export default {
                 this.tryingToSend = false;
             }
 
+        },
+        // Every way a wind ends goes through here: a request made while it ran winds again now.
+        windEnded() {
+            this.tryingToSend = false;
+            if (this._windAgain) {
+                this._windAgain = false;
+                this.tryToWind();
+            }
         },
         releaseLoadingDesignSoon() {
             if (this._loadingTimer) clearTimeout(this._loadingTimer);
@@ -1580,6 +1589,13 @@ export default {
             })
         },
         tryToWind() {
+            // A request while a wind is already running (its timer has fired) was dropped, so a change made
+            // then (an Interleaving Order typed while the wire-advise wind ran) never reached the coil. It now
+            // asks for one more wind when the running one ends (windEnded).
+            if (this.tryingToSend && this._windTimer == null) {
+                this._windAgain = true;
+                return;
+            }
             if (!this.tryingToSend) {
                 this.recentChange = false
                 this.tryingToSend = true
