@@ -256,6 +256,8 @@ export const useTaskQueueStore = defineStore('magneticBuilderTaskQueue', {
         // no kind restricts them (every other layout). Narrows the family and shape lists like the host's
         // restrictedShapeFamilies, and never hides the family of the core being edited.
         kindShapeFamilies: null,
+        // The part another page of the design flow asked the bench to open (Verify's "Go to", P13), or null.
+        benchPartRequest: null,
         _windingBlockTimer: null,
         _windingChangedTimer: null,
     }),
@@ -545,6 +547,11 @@ export const useTaskQueueStore = defineStore('magneticBuilderTaskQueue', {
                 offered.push({ family, coreType: await this.getCoreTypeForShapeFamily(family) });
             }
             return offered;
+        },
+
+        // Design-flow P13: ask the bench to open a part when it opens (it clears the request).
+        benchPartRequested(part) {
+            this.benchPartRequest = part;
         },
 
         // Design-flow P5: narrow the family and shape lists to a kind's families (null lifts it). The core

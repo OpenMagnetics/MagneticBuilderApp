@@ -199,6 +199,13 @@ export default {
     },
     mounted() {
         this.loadOfferedFamilies();
+        // Another page of the flow asked for a part (Verify's "Go to").
+        const requested = this.taskQueueStore.benchPartRequest;
+        if (requested != null) {
+            if (!Object.values(BenchPart).includes(requested)) throw new Error(`Unknown bench part '${requested}'`);
+            this.taskQueueStore.benchPartRequested(null);
+            this.$nextTick(() => this.selectPart(requested));
+        }
         this.subscriptions.push(this.taskQueueStore.$onAction(({ name, args, after }) => {
             after(() => {
                 if ((name === 'magneticBuilderReady' || name === 'masAutocompleted' || name === 'coreProcessed') && args[0] !== false) {
