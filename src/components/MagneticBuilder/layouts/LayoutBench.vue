@@ -21,6 +21,7 @@ import { focusMode, setFocusMode } from './focusMode.js'
 import { shapeFamilyLabel } from '../Core/CoreShapeSelector.vue'
 import { firstGraphOfDomains } from '../Graphs/graphRegistry.js'
 import { useTaskQueueStore } from '../../../stores/taskQueue'
+import { useMagneticBuilderSettingsStore } from '../../../stores/magneticBuilderSettings'
 
 /**
  * The Build bench (design-flow redesign, approved by Alf on 2026-11-30): the magnetic's structure on
@@ -60,6 +61,8 @@ export default {
     data() {
         return {
             taskQueueStore: useTaskQueueStore(),
+            // The builder simulates (or not) by its own settings store, as the classic tool menu reads it.
+            magneticBuilderSettingsStore: useMagneticBuilderSettingsStore(),
             BenchPart,
             LOOK_FROM,
             PLOT_MODES,
@@ -483,6 +486,21 @@ export default {
                 </span>
                 <span class="bench-view-summary" :data-cy="dataTestLabel + '-Bench-View-summary'">{{ viewSummary }}</span>
                 <span class="bench-spacer"></span>
+                <!-- With automatic redraw or simulation off in Settings, the canvas offers them by hand (as the classic tool menu does). -->
+                <button
+                    v-if="!$settingsStore.magneticBuilderSettings.autoRedraw"
+                    type="button"
+                    class="bench-btn"
+                    :data-cy="dataTestLabel + '-Bench-Redraw'"
+                    @click="$stateStore.redraw()"
+                ><i class="pi pi-pencil"></i> Redraw</button>
+                <button
+                    v-if="magneticBuilderSettingsStore.enableSimulation && !magneticBuilderSettingsStore.enableAutoSimulation"
+                    type="button"
+                    class="bench-btn"
+                    :data-cy="dataTestLabel + '-Bench-Resimulate'"
+                    @click="$stateStore.resimulate()"
+                ><i class="pi pi-refresh"></i> Simulate</button>
                 <!-- What is left on this stage, and its one main button (P7). -->
                 <span class="bench-next" :data-cy="dataTestLabel + '-Bench-Next'"><i class="pi pi-arrow-right"></i>{{ nextStep.text }}</span>
                 <button
