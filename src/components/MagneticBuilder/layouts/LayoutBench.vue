@@ -6,6 +6,7 @@ import CoreInfo from '../Core/CoreInfo.vue'
 import WireInfo from '../Wire/WireInfo.vue'
 import CoilInfo from '../Coil/CoilInfo.vue'
 import GraphPanel from '../GraphPanel.vue'
+import SpecSheet from './SpecSheet.vue'
 import Magnetic2DVisualizer from '/WebSharedComponents/Common/Magnetic2DVisualizer.vue'
 import Magnetic3DVisualizer from '/WebSharedComponents/Common/Magnetic3DVisualizer.vue'
 </script>
@@ -26,7 +27,7 @@ import { useTaskQueueStore } from '../../../stores/taskQueue'
  * Core, Wire and Coil Info panels are the ones every other layout uses. All of them stay mounted
  * (v-show, not v-if) while folded away, because they also drive the winding and the simulation.
  *
- * Not in this first slice: the spec sheet, the results strip, the kind-of-magnetic selector, the
+ * The spec sheet (P3) sits on the right, folded to its counts until opened. Not here yet: the results strip, the kind-of-magnetic selector, the
  * history and the B-in-core and loss-map views (they wait on an engine binding).
  */
 const LENSES = {
@@ -56,6 +57,7 @@ export default {
             DOCK_TABS,
             selectedPart: BenchPart.Core,
             structureFolded: false,
+            sheetFolded: true,
             viewOpen: false,
             lookFrom: LOOK_FROM.Section,
             lenses: [PLOT_MODES.BASIC],
@@ -134,7 +136,7 @@ export default {
 </script>
 
 <template>
-    <div class="bench" :class="{ 'bench-folded': structureFolded }" :data-cy="dataTestLabel + '-LayoutBench'">
+    <div class="bench" :class="{ 'bench-folded': structureFolded, 'bench-sheet-open': !sheetFolded }" :data-cy="dataTestLabel + '-LayoutBench'">
 
         <!-- Structure: the parts of the magnetic, the selected one opened on its editor. -->
         <aside class="bench-structure" :data-cy="dataTestLabel + '-Bench-Structure'">
@@ -404,13 +406,24 @@ export default {
                 </div>
             </div>
         </section>
+
+        <!-- Spec sheet: requirements and MKF's findings, judged by MKF; "Go to" opens the part. -->
+        <SpecSheet
+            v-model:folded="sheetFolded"
+            :masStore="masStore"
+            :operatingPointIndex="operatingPointIndex"
+            :dataTestLabel="dataTestLabel"
+            @goTo="selectPart"
+        />
     </div>
 </template>
 
 <style scoped>
 .bench {
     display: grid;
-    grid-template-columns: 27rem minmax(0, 1fr);
+    --bench-structure-width: 27rem;
+    --bench-sheet-width: 3.2rem;
+    grid-template-columns: var(--bench-structure-width) minmax(0, 1fr) var(--bench-sheet-width);
     width: 100%;
     flex: 1;
     min-height: 0;
@@ -418,7 +431,10 @@ export default {
     color: var(--p-white);
 }
 .bench-folded {
-    grid-template-columns: 6.5rem minmax(0, 1fr);
+    --bench-structure-width: 6.5rem;
+}
+.bench-sheet-open {
+    --bench-sheet-width: 24rem;
 }
 
 .bench-structure {

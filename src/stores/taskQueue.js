@@ -1392,6 +1392,30 @@ export const useTaskQueueStore = defineStore('magneticBuilderTaskQueue', {
             return handle;
         },
 
+        maximumDimensionsGotten(success = true, dataOrMessage = '') {
+        },
+
+        /**
+         * The finished magnetic's box from MKF (Magnetic::get_maximum_dimensions), ordered {width, height,
+         * depth} in metres. The engine answers an empty list when it cannot take them: that throws.
+         */
+        async getMaximumDimensions(magnetic) {
+            const mkf = await waitForMkf();
+            await mkf.ready;
+
+            const result = await mkf.get_maximum_dimensions(JSON.stringify(magnetic));
+            const dimensions = Array.isArray(result) ? result
+                : (result && typeof result.size === 'function') ? Array.from({ length: result.size() }, (_, i) => result.get(i))
+                : null;
+            if (dimensions == null || dimensions.length !== 3) {
+                const message = `Exception: the engine could not give the magnetic's dimensions (got ${JSON.stringify(result)})`;
+                setTimeout(() => {this.maximumDimensionsGotten(false, message);}, this.task_standard_response_delay);
+                throw new Error(message);
+            }
+            setTimeout(() => {this.maximumDimensionsGotten(true, dimensions);}, this.task_standard_response_delay);
+            return dimensions;
+        },
+
         requirementChecked(success = true, dataOrMessage = '') {
         },
 
