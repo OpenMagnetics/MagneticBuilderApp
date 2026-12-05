@@ -23,6 +23,13 @@ const gapTypeName = (type) => {
 };
 
 const nameOf = (value) => (typeof value === 'string' ? value : value?.name ?? null);
+// The builder's own rule for a part that is not chosen yet (MagneticBuilder.vue, getIncompleteInputReasons):
+// no value, an empty name, or the "Dummy" placeholder the builder writes until one is chosen.
+const NOT_CHOSEN = new Set([null, '', 'Dummy']);
+const chosenName = (value) => {
+    const name = nameOf(value);
+    return NOT_CHOSEN.has(name) ? null : name;
+};
 const mm = (metres) => `${Number((metres * 1000).toPrecision(3))} mm`;
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 
@@ -40,14 +47,14 @@ export function gapSummary(gapping) {
 
 export function coreSummary(mas, showsGap) {
     const core = mas?.magnetic?.core?.functionalDescription;
-    const shape = nameOf(core?.shape);
+    const shape = chosenName(core?.shape);
     if (shape == null) return { set: false, lines: ['not set'] };
-    const material = nameOf(core.material) ?? 'no material';
+    const material = chosenName(Array.isArray(core.material) ? core.material[0] : core.material);
     const stacks = core.numberStacks ?? 1;
-    const lines = [`${shape}, ${material}${stacks > 1 ? `, ${stacks} stacks` : ''}`];
+    const lines = [`${shape}, ${material ?? 'no material'}${stacks > 1 ? `, ${stacks} stacks` : ''}`];
     const gap = showsGap ? gapSummary(core.gapping) : null;
     if (gap != null) lines.push(gap);
-    return { set: true, lines };
+    return { set: material != null, lines };
 }
 
 /** One entry per winding: its name, turns and parallels, and its wire. */
@@ -56,7 +63,7 @@ export function windingSummaries(mas) {
     if (!Array.isArray(windings) || windings.length === 0) return [];
     return windings.map((winding, index) => {
         const wire = winding.wire;
-        const wireName = nameOf(wire) ?? (wire?.type ? `${wire.type} wire` : null);
+        const wireName = chosenName(wire) ?? (wire != null && typeof wire === 'object' && wire.type ? `${wire.type} wire` : null);
         return {
             index,
             name: winding.name ?? `Winding ${index + 1}`,

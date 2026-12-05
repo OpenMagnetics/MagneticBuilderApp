@@ -10,6 +10,7 @@ import { useSimulationFindingsStore } from '../stores/simulationFindings'
 </script>
 
 <script>
+import { DEFAULT_MAGNETIC_REFERENCE } from './MagneticBuilder/defaultReference.js'
 // Warnings and errors go to the host's log when it has one (notices.js).
 import { reportNotice, noticesShownInline } from '/WebSharedComponents/assets/js/notices.js'
 // Imported under a different name than the computed below: a module binding is
@@ -299,7 +300,7 @@ export default {
         if (this.masStore.mas.magnetic.manufacturerInfo == null) {
             this.masStore.mas.magnetic.manufacturerInfo = {};
             this.masStore.mas.magnetic.manufacturerInfo.name = "OpenMagnetics";
-            this.masStore.mas.magnetic.manufacturerInfo.reference = "My custom magnetic";
+            this.masStore.mas.magnetic.manufacturerInfo.reference = DEFAULT_MAGNETIC_REFERENCE;
         }
 
         this.magneticBuilt = this.isMagneticBuilt();
