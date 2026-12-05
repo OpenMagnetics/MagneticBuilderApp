@@ -63,6 +63,8 @@ export default {
             required: true,
         },
         visible: { type: Boolean, default: false },
+        // Shown on a page instead of in a window: no window chrome, no header slot.
+        inline: { type: Boolean, default: false },
         /** The engine's message when it could not build the rows; shown instead of the table. */
         loadError: { type: String, default: null },
     },
@@ -79,6 +81,9 @@ export default {
         }
     },
     computed: {
+        dialogBindings() {
+            return { visible: this.visible, modal: true, draggable: false, style: { width: 'min(96vw, 1500px)' }, pt: { root: { class: 'shape-modal-content' } } };
+        },
         activeUnitSystem() {
             return unitSystem();
         },
@@ -165,13 +170,11 @@ export default {
 
 
 <template>
-    <Dialog
-        :visible="visible"
-        @update:visible="(v) => $emit('update:visible', v)"
-        :modal="true"
-        :draggable="false"
-        :style="{ width: 'min(96vw, 1500px)' }"
-        :pt="{ root: { class: 'shape-modal-content' } }">
+    <!-- In a window (the core editor's table), or inline on a page (the design flow's Library, P15). -->
+    <component
+        :is="inline ? 'div' : 'Dialog'"
+        v-bind="inline ? { class: 'shape-table-inline' } : dialogBindings"
+        v-on="inline ? {} : { 'update:visible': (v) => $emit('update:visible', v) }">
         <template #header>
             <div class="d-flex align-items-center">
                 <i class="pi pi-box shape-header-icon mr-3"></i>
@@ -198,7 +201,7 @@ export default {
                 @row-click="selectCoreShape"
             />
         </div>
-    </Dialog>
+    </component>
 </template>
 
 <style>
