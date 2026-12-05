@@ -7,6 +7,7 @@ import WireInfo from '../Wire/WireInfo.vue'
 import CoilInfo from '../Coil/CoilInfo.vue'
 import GraphPanel from '../GraphPanel.vue'
 import SpecSheet from './SpecSheet.vue'
+import ResultsStrip from './ResultsStrip.vue'
 import Magnetic2DVisualizer from '/WebSharedComponents/Common/Magnetic2DVisualizer.vue'
 import Magnetic3DVisualizer from '/WebSharedComponents/Common/Magnetic3DVisualizer.vue'
 </script>
@@ -27,7 +28,8 @@ import { useTaskQueueStore } from '../../../stores/taskQueue'
  * Core, Wire and Coil Info panels are the ones every other layout uses. All of them stay mounted
  * (v-show, not v-if) while folded away, because they also drive the winding and the simulation.
  *
- * The spec sheet (P3) sits on the right, folded to its counts until opened. Not here yet: the results strip, the kind-of-magnetic selector, the
+ * The spec sheet (P3) sits on the right, folded to its counts until opened; the results strip (P4) sits
+ * under the drawing, always in view. Not here yet: the kind-of-magnetic selector, the
  * history and the B-in-core and loss-map views (they wait on an engine binding).
  */
 const LENSES = {
@@ -336,6 +338,14 @@ export default {
                     </p>
                 </div>
             </div>
+
+            <!-- Results: the numbers watched on every change, read only, always under the drawing. -->
+            <ResultsStrip
+                v-if="enableSimulation"
+                :masStore="masStore"
+                :operatingPointIndex="operatingPointIndex"
+                :dataTestLabel="dataTestLabel"
+            />
 
             <!-- Dock: the numbers and graphs of today's info panels, closed until a tab is chosen.
                  The panels stay mounted while it is closed: Core Info runs the simulation. -->
