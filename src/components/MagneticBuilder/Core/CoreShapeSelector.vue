@@ -103,6 +103,7 @@ export default {
         const coreShapeData = []; 
         const subscriptions = []; 
         return {
+            shapeNamesRequest: 0,
             taskQueueStore,
             historyStore,
             localData,
@@ -179,6 +180,13 @@ export default {
                         this.localData["shapeFamily"] = magnetic.core.functionalDescription.shape.family;
                     }
                 }
+                if (name == "kindShapeFamiliesSet") {
+                    // The bench's kind of magnetic changed (design-flow P5): list its families only.
+                    this.coreShapeNames = {};
+                    this.coreShapeFamilies = {};
+                    this.coreShapeData = [];
+                    this.getShapeNames();
+                }
                 if (name == "coreChangeRefused") {
                     // The core panel put the previous core back (ABT #2410): show its shape again.
                     this.assignLocalData(this.masStore.mas.magnetic.core);
@@ -189,21 +197,6 @@ export default {
                         this.localData["shape"] = shape.name;
                         this.localData["shapeFamily"] = shape.family;
                     }
-                }
-                if (name == "coreShapesGotten") {
-                    const success = args[0];
-                    if (args[0]) {
-                        this.coreShapeNames = args[1];
-                        for (const shapeFamily of Object.keys(this.coreShapeNames)) {
-                            this.coreShapeFamilies[shapeFamily] = shapeFamilyLabel(shapeFamily);
-                        }
-                        // Use bulk function to get all core data at once
-                        this.loadAllShapeRows();
-                    }
-                    else {
-                        console.error(args[1]);
-                    }
-                    this.loading = false;
                 }
                 if (name == "coreFromShapeProcessed") {
                     if (args[0]) {
@@ -295,9 +288,31 @@ export default {
         addToTableData(shapeName, shapeFamily) {
             this.taskQueueStore.processCoreFromShape(shapeName)
         },
-        getShapeNames() {
+        // The families and shapes offered, from the engine. Only the answer to the latest request is kept: a
+        // request made under an earlier filter (the bench's kind, the wiring technology) can take longer than
+        // a later one, and its answer must not replace the later list (design-flow P5).
+        async getShapeNames() {
+            const request = (this.shapeNamesRequest ?? 0) + 1;
+            this.shapeNamesRequest = request;
             this.loading = true;
-            this.taskQueueStore.getCoreShapes(this.masStore.mas, this.onlyManufacturer);
+            let coreShapeNames;
+            try {
+                coreShapeNames = await this.taskQueueStore.getCoreShapes(this.masStore.mas, this.onlyManufacturer);
+            } catch (error) {
+                if (request === this.shapeNamesRequest) this.loading = false;
+                console.error(error);
+                return;
+            }
+            if (request !== this.shapeNamesRequest) return;
+            this.coreShapeNames = coreShapeNames;
+            const coreShapeFamilies = {};
+            for (const shapeFamily of Object.keys(coreShapeNames)) {
+                coreShapeFamilies[shapeFamily] = shapeFamilyLabel(shapeFamily);
+            }
+            this.coreShapeFamilies = coreShapeFamilies;
+            this.loading = false;
+            // Use bulk function to get all core data at once
+            this.loadAllShapeRows();
         },
         loadCore() {
         },

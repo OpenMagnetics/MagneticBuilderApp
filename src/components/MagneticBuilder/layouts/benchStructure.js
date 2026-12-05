@@ -3,8 +3,10 @@
  * (design-flow redesign, Build stage). Pure functions of the MAS, so the summaries can be checked
  * without a browser.
  *
- * A part that is not set says so ("not set"); nothing here invents a value for a missing field.
+ * A part that is not set says so ("not set"); nothing here invents a value for a missing field. The kind
+ * of magnetic (magneticKind.js) names the parts and says whether the core states a gap.
  */
+import { KINDS, NO_KIND_PARTS } from './magneticKind.js'
 
 /** The parts the bench shows, in order. Each has its editor in the layout. */
 export const BenchPart = Object.freeze({
@@ -36,14 +38,14 @@ export function gapSummary(gapping) {
     return `${gaps.length} ${type} gaps, ${lengths.length === 1 ? `${mm(lengths[0])} each` : 'different lengths'}`;
 }
 
-export function coreSummary(mas) {
+export function coreSummary(mas, showsGap) {
     const core = mas?.magnetic?.core?.functionalDescription;
     const shape = nameOf(core?.shape);
     if (shape == null) return { set: false, lines: ['not set'] };
     const material = nameOf(core.material) ?? 'no material';
     const stacks = core.numberStacks ?? 1;
     const lines = [`${shape}, ${material}${stacks > 1 ? `, ${stacks} stacks` : ''}`];
-    const gap = gapSummary(core.gapping);
+    const gap = showsGap ? gapSummary(core.gapping) : null;
     if (gap != null) lines.push(gap);
     return { set: true, lines };
 }
@@ -78,11 +80,14 @@ export function arrangementSummary(mas) {
     return { set: true, lines: [`${plural(sections, 'section', 'sections')}, ${plural(layers, 'layer', 'layers')}, ${plural(coil.turnsDescription.length, 'turn', 'turns')} placed`] };
 }
 
-/** The bench's structure: [{ part, title, set, lines }]. */
-export function benchStructure(mas) {
+/** The bench's structure for a kind of magnetic (null: none known yet): [{ part, title, set, lines }]. */
+export function benchStructure(mas, kind) {
+    if (kind != null && !(kind in KINDS)) throw new Error(`Unknown kind of magnetic '${kind}'`);
+    const titles = kind == null ? NO_KIND_PARTS : KINDS[kind].parts;
+    const showsGap = kind == null ? true : KINDS[kind].gap;
     return [
-        { part: BenchPart.Core, title: 'Core and gap', ...coreSummary(mas) },
-        { part: BenchPart.Windings, title: 'Windings and wires', ...windingsSummary(mas) },
-        { part: BenchPart.Arrangement, title: 'Arrangement and insulation', ...arrangementSummary(mas) },
+        { part: BenchPart.Core, title: titles.core, ...coreSummary(mas, showsGap) },
+        { part: BenchPart.Windings, title: titles.windings, ...windingsSummary(mas) },
+        { part: BenchPart.Arrangement, title: titles.arrangement, ...arrangementSummary(mas) },
     ];
 }

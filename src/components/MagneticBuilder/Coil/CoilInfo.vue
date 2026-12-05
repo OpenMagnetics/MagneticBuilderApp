@@ -5,7 +5,7 @@ import WindingSelector from '../Common/WindingSelector.vue'
 import { tooltipsMagneticBuilder } from '/WebSharedComponents/assets/js/texts.js'
 import { useTaskQueueStore } from '../../../stores/taskQueue'
 import { useModelSettingsStore } from '../../../stores/modelSettings'
-import { useSimulationFindingsStore } from '../../../stores/simulationFindings'
+import { useSimulationFindingsStore, designSignature } from '../../../stores/simulationFindings'
 import { useRefusedCoreMaterialStore } from '../../../stores/refusedCoreMaterial'
 import * as Defaults from '/WebSharedComponents/assets/js/defaults.js'
 </script>
@@ -447,6 +447,8 @@ export default {
 
                     // The findings shown were for the design before this change.
                     useSimulationFindingsStore().clear(this.masStore.$id);
+                    useSimulationFindingsStore().simulationStarted(this.masStore.$id);
+                    const simulatedDesign = designSignature(this.masStore.mas);
                     this.taskQueueStore.simulate(this.masStore.mas, modelsData).then((mas) => {
 
                         this.lastSimulatedInputs = inputsString;
@@ -455,6 +457,7 @@ export default {
 
                         this.updateFields(mas.outputs);
                         this.masStore.mas.outputs = deepCopy(mas.outputs);
+                        useSimulationFindingsStore().simulationEnded(this.masStore.$id, simulatedDesign);
                         this.loading = false;
                         this.dataUptoDate = true;
                         this.simulationError = '';
@@ -486,6 +489,7 @@ export default {
                         // panel went on showing the previous core's losses next to the error).
                         this.outputsData = {};
                         useSimulationFindingsStore().clear(this.masStore.$id);
+                        useSimulationFindingsStore().simulationEnded(this.masStore.$id, null);
                         console.error('[CoilInfo] Simulation error:', error);
                         this.loading = false;
                     });

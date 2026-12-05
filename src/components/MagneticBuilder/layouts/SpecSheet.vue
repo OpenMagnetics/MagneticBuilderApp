@@ -69,8 +69,14 @@ export default {
         };
     },
     computed: {
+        /** Whether mas.outputs are this design's (simulationFindings.outputsState). */
+        outputsCurrent() {
+            return this.findingsStore.outputsState(this.masStore.$id, this.masStore.mas) === 'current';
+        },
         requirementRowsRaw() {
-            return requirementRows(this.masStore.mas, this.operatingPointIndex, this.maximumDimensions);
+            // Outputs of an earlier state of the design are not this design's values: its rows wait instead.
+            const mas = this.outputsCurrent ? this.masStore.mas : { ...this.masStore.mas, outputs: [] };
+            return requirementRows(mas, this.operatingPointIndex, this.maximumDimensions);
         },
         rows() {
             const requirements = this.requirementRowsRaw.map((row) => ({
@@ -81,7 +87,7 @@ export default {
                 detail: this.requirementDetail(row),
                 value: this.requirementValue(row),
             }));
-            const findings = findingRows(this.findingsStore.of(this.masStore.$id), this.masStore.mas).map((finding, i) => ({
+            const findings = findingRows(this.outputsCurrent ? this.findingsStore.of(this.masStore.$id) : [], this.masStore.mas).map((finding, i) => ({
                 id: `finding-${i}`,
                 name: finding.operatingPointName == null ? finding.title : `${finding.title}, ${finding.operatingPointName}`,
                 part: finding.part,

@@ -34,8 +34,11 @@ export default {
         };
     },
     computed: {
+        outputsState() {
+            return this.findingsStore.outputsState(this.masStore.$id, this.masStore.mas);
+        },
         cells() {
-            return resultCells(this.masStore.mas, this.operatingPointIndex, this.findingsStore.of(this.masStore.$id), this.maximumDimensions)
+            return resultCells(this.masStore.mas, this.operatingPointIndex, this.findingsStore.of(this.masStore.$id), this.maximumDimensions, this.outputsState)
                 .map((cell) => ({
                     ...cell,
                     shown: cell.value == null ? '–' : formatQuantity(cell.value, cell.quantity),
@@ -55,6 +58,7 @@ export default {
     methods: {
         hoverOf(cell) {
             const lines = [];
+            if (this.outputsState === 'simulating' && cell.value != null) lines.push('From an earlier state of the design: the simulation of this one is on its way');
             if (cell.danger != null) lines.push(cell.danger);
             if (cell.parts.length > 0) lines.push(cell.parts.map((part) => `${part.name} ${formatQuantity(part.value, cell.quantity)}`).join(', '));
             if (cell.note != null) lines.push(cell.note);
@@ -77,7 +81,7 @@ export default {
 </script>
 
 <template>
-    <div class="rstrip" :data-cy="dataTestLabel + '-Bench-Results'" aria-label="Results, read only">
+    <div class="rstrip" :class="{ 'rstrip-busy': outputsState === 'simulating' }" :data-cy="dataTestLabel + '-Bench-Results'" :data-outputs="outputsState" aria-label="Results, read only">
         <div
             v-for="cell in cells"
             :key="cell.key"
@@ -123,6 +127,9 @@ export default {
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
+}
+.rstrip-busy .rstrip-value {
+    opacity: 0.5;
 }
 .rstrip-danger .rstrip-value {
     color: var(--p-danger);

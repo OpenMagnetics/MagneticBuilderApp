@@ -16,6 +16,9 @@ import Magnetic3DVisualizer from '/WebSharedComponents/Common/Magnetic3DVisualiz
 import { BUILDER_LAYOUT_PROPS, BUILDER_LAYOUT_EMITS } from './layoutProps.js'
 import { PLOT_MODES } from '/WebSharedComponents/Common/Magnetic2DVisualizer.vue'
 import { benchStructure, BenchPart } from './benchStructure.js'
+import { KINDS, MagneticKind, kindOfFamily, kindOfCore } from './magneticKind.js'
+import { focusMode, setFocusMode } from './focusMode.js'
+import { shapeFamilyLabel } from '../Core/CoreShapeSelector.vue'
 import { firstGraphOfDomains } from '../Graphs/graphRegistry.js'
 import { useTaskQueueStore } from '../../../stores/taskQueue'
 
@@ -29,7 +32,8 @@ import { useTaskQueueStore } from '../../../stores/taskQueue'
  * (v-show, not v-if) while folded away, because they also drive the winding and the simulation.
  *
  * The spec sheet (P3) sits on the right, folded to its counts until opened; the results strip (P4) sits
- * under the drawing, always in view. Not here yet: the kind-of-magnetic selector, the
+ * under the drawing, always in view. The kind of magnetic (P5) heads the structure: it names the parts
+ * and narrows the cores the core editor offers. Not here yet: the
  * history and the B-in-core and loss-map views (they wait on an engine binding).
  */
 const LENSES = {
@@ -39,6 +43,9 @@ const LENSES = {
     [PLOT_MODES.TEMPERATURE_FIELD]: 'Temperature',
     [PLOT_MODES.CONNECTIONS_YZ]: 'Connections',
 };
+
+// How long a change of completeness must hold before the structure folds or opens for it (P7).
+const COMPLETENESS_SETTLE_MS = 1200;
 
 const LOOK_FROM = Object.freeze({ Section: 'section', Solid: 'solid' });
 
@@ -58,7 +65,10 @@ export default {
             PLOT_MODES,
             DOCK_TABS,
             selectedPart: BenchPart.Core,
+            // Folded when every part is set, open on the first missing part otherwise (P7); a fold the user
+            // chooses holds until the design goes from complete to incomplete or back.
             structureFolded: false,
+            focusMode,
             sheetFolded: true,
             viewOpen: false,
             lookFrom: LOOK_FROM.Section,
@@ -69,11 +79,70 @@ export default {
             graph: firstGraphOfDomains(['magnetic']),
             redraw: 0,
             subscriptions: [],
+            KINDS,
+            // The kinds in the order the Change window lists them.
+            KIND_ORDER: Object.values(MagneticKind),
+            // The kind chosen in the Change window while the core is still of another kind; null once the core
+            // is of the chosen kind (the core's own kind is then the design's).
+            chosenKind: null,
+            kindWindowOpen: false,
+            // The families the builder offers with MKF's core type for each, to group them into kinds.
+            offeredFamilies: null,
+            kindError: null,
         };
     },
     computed: {
+        /** The kind of the design's core: { kind, error }. A family no kind holds is an error shown, not hidden. */
+        coreKind() {
+            try {
+                return { kind: kindOfCore(this.masStore.mas), error: null };
+            } catch (error) {
+                return { kind: null, error: error.message };
+            }
+        },
+        kind() {
+            return this.chosenKind ?? this.coreKind.kind;
+        },
+        /** Each kind's offered families: { kind: [family] }, null until the engine answered. */
+        familiesByKind() {
+            if (this.offeredFamilies == null) return null;
+            const byKind = Object.fromEntries(Object.values(MagneticKind).map((kind) => [kind, []]));
+            for (const { family, coreType } of this.offeredFamilies) {
+                byKind[kindOfFamily(family, coreType)].push(family);
+            }
+            return byKind;
+        },
         structure() {
-            return benchStructure(this.masStore.mas);
+            return benchStructure(this.masStore.mas, this.kind);
+        },
+        /** Every part set and the core of the chosen kind. */
+        complete() {
+            return this.chosenKind == null && this.structure.every((node) => node.set);
+        },
+        firstMissing() {
+            return this.structure.find((node) => !node.set) ?? null;
+        },
+        /** The one line saying what is left on the bench, and its one main button: { text, button, part }. */
+        nextStep() {
+            if (this.chosenKind != null) {
+                return { text: `Next: choose a ${KINDS[this.chosenKind].title.toLowerCase()} core`, button: 'Choose the core', part: BenchPart.Core };
+            }
+            const missing = this.firstMissing;
+            if (missing == null) {
+                return { text: 'Every part is set. Next: check the spec sheet, then Verify', button: this.sheetFolded ? 'Open the spec sheet' : null, part: null };
+            }
+            const NEXT = {
+                [BenchPart.Core]: { text: 'Next: choose the core', button: 'Choose the core' },
+                [BenchPart.Windings]: { text: 'Next: choose a wire for every winding', button: 'Choose the wires' },
+                [BenchPart.Arrangement]: { text: 'Next: wind the coil', button: 'Arrange the windings' },
+            };
+            return { ...NEXT[missing.part], part: missing.part };
+        },
+        /** The families the core editor offers: the kind's, null for no kind, undefined until the engine answered. */
+        kindFilter() {
+            if (this.kind == null) return null;
+            if (this.familiesByKind == null) return undefined;
+            return this.familiesByKind[this.kind];
         },
         coilIsWound() {
             return this.magneticBuilt && this.masStore.mas?.magnetic?.coil?.turnsDescription != null;
@@ -98,7 +167,38 @@ export default {
             return `Section, ${this.shownLenses.map((mode) => LENSES[mode]).join(' and ')}`;
         },
     },
+    watch: {
+        // The core editor offers the kind's families only.
+        kindFilter: {
+            handler(families) {
+                if (families !== undefined) this.taskQueueStore.kindShapeFamiliesSet(families);
+            },
+        },
+        complete: {
+            immediate: true,
+            handler(complete, before) {
+                // On arrival the fold follows at once; later only a completeness that holds (a re-wind
+                // passes through "not wound" for a moment, and must not move the user's part).
+                if (this.completeTimer) clearTimeout(this.completeTimer);
+                const apply = () => {
+                    this.completeTimer = null;
+                    if (complete !== this.complete) return;
+                    const wasFolded = this.structureFolded;
+                    this.structureFolded = complete;
+                    if (!complete && (before === undefined || wasFolded) && this.firstMissing != null) {
+                        this.selectedPart = this.firstMissing.part;
+                    }
+                };
+                if (before === undefined) apply();
+                else this.completeTimer = setTimeout(apply, COMPLETENESS_SETTLE_MS);
+            },
+        },
+        'coreKind.kind'(kind) {
+            if (kind != null && kind === this.chosenKind) this.chosenKind = null;
+        },
+    },
     mounted() {
+        this.loadOfferedFamilies();
         this.subscriptions.push(this.taskQueueStore.$onAction(({ name, args, after }) => {
             after(() => {
                 if ((name === 'magneticBuilderReady' || name === 'masAutocompleted' || name === 'coreProcessed') && args[0] !== false) {
@@ -109,8 +209,36 @@ export default {
     },
     beforeUnmount() {
         this.subscriptions.forEach((unsubscribe) => unsubscribe());
+        if (this.completeTimer) clearTimeout(this.completeTimer);
+        // Every other layout lists every family.
+        this.taskQueueStore.kindShapeFamiliesSet(null);
     },
     methods: {
+        async loadOfferedFamilies() {
+            try {
+                this.offeredFamilies = await this.taskQueueStore.getOfferedShapeFamiliesWithCoreTypes(this.masStore.mas);
+                this.kindError = null;
+            } catch (error) {
+                this.kindError = `The engine could not list the core families by kind: ${error?.message ?? String(error)}`;
+            }
+        },
+        followNextStep() {
+            if (this.nextStep.part != null) this.selectPart(this.nextStep.part);
+            else this.sheetFolded = false;
+        },
+        toggleFocusMode() {
+            setFocusMode(!this.focusMode);
+        },
+        familyLabels(kind) {
+            return (this.familiesByKind?.[kind] ?? []).map(shapeFamilyLabel).join(', ');
+        },
+        chooseKind(kind) {
+            if (!(kind in KINDS)) throw new Error(`Unknown kind of magnetic '${kind}'`);
+            this.kindWindowOpen = false;
+            this.chosenKind = kind === this.coreKind.kind ? null : kind;
+            // A core of another kind stays until one of this kind is chosen: open the core's editor.
+            if (this.chosenKind != null) this.selectPart(BenchPart.Core);
+        },
         selectPart(part) {
             this.selectedPart = part;
             this.structureFolded = false;
@@ -138,7 +266,33 @@ export default {
 </script>
 
 <template>
-    <div class="bench" :class="{ 'bench-folded': structureFolded, 'bench-sheet-open': !sheetFolded }" :data-cy="dataTestLabel + '-LayoutBench'">
+    <div class="bench" :class="{ 'bench-folded': structureFolded, 'bench-sheet-open': !sheetFolded, 'bench-focus': focusMode }" :data-cy="dataTestLabel + '-LayoutBench'">
+
+        <!-- The kind of magnetic window: the six kinds and the cores each one offers. -->
+        <div v-if="kindWindowOpen" class="bench-modal-back" @click.self="kindWindowOpen = false">
+            <div class="bench-modal" role="dialog" aria-label="Kind of magnetic" :data-cy="dataTestLabel + '-Bench-Kind-window'">
+                <div class="bench-bar">
+                    <span class="bench-title">Kind of magnetic</span>
+                    <button type="button" class="bench-btn" :data-cy="dataTestLabel + '-Bench-Kind-close'" @click="kindWindowOpen = false">Close</button>
+                </div>
+                <p class="bench-modal-note">The kind decides which cores the core editor offers and what the parts are called. The core of the design stays until you choose one of the new kind.</p>
+                <p v-if="familiesByKind == null && kindError == null" class="bench-modal-note">Asking the engine for the core families...</p>
+                <button
+                    v-for="kindKey in KIND_ORDER"
+                    :key="kindKey"
+                    type="button"
+                    class="bench-kind-option"
+                    :class="{ 'bench-kind-option-on': kindKey === kind }"
+                    :disabled="familiesByKind == null || familiesByKind[kindKey].length === 0"
+                    :data-cy="dataTestLabel + '-Bench-Kind-option-' + kindKey"
+                    @click="chooseKind(kindKey)"
+                >
+                    <span class="bench-kind-option-title">{{ KINDS[kindKey].title }}<span v-if="kindKey === coreKind.kind" class="bench-kind-option-mark"> (the core's kind)</span></span>
+                    <span class="bench-kind-option-line">{{ familiesByKind == null ? '' : familiesByKind[kindKey].length === 0 ? 'No cores of this kind are offered in the builder yet.' : 'Cores: ' + familyLabels(kindKey) }}</span>
+                    <span class="bench-kind-option-line">{{ KINDS[kindKey].particular }}</span>
+                </button>
+            </div>
+        </div>
 
         <!-- Structure: the parts of the magnetic, the selected one opened on its editor. -->
         <aside class="bench-structure" :data-cy="dataTestLabel + '-Bench-Structure'">
@@ -156,11 +310,29 @@ export default {
                 </button>
             </div>
 
+            <!-- Kind of magnetic: names the parts and narrows the cores offered; rarely changed. -->
+            <div v-show="!structureFolded" class="bench-kind" :data-cy="dataTestLabel + '-Bench-Kind'">
+                <span class="bench-kind-label">Kind</span>
+                <b class="bench-kind-title" :data-cy="dataTestLabel + '-Bench-Kind-title'" :title="kind == null ? null : 'Cores offered: ' + familyLabels(kind)">{{ kind == null ? 'not chosen' : KINDS[kind].title }}</b>
+                <button
+                    type="button"
+                    class="bench-btn bench-kind-change"
+                    :data-cy="dataTestLabel + '-Bench-Kind-change'"
+                    :aria-expanded="kindWindowOpen"
+                    @click="kindWindowOpen = true"
+                >Change</button>
+            </div>
+            <p v-if="!structureFolded && chosenKind != null && coreKind.kind != null" class="bench-kind-note" :data-cy="dataTestLabel + '-Bench-Kind-pending'">
+                The core is still a {{ KINDS[coreKind.kind].title.toLowerCase() }} core: choose a {{ KINDS[chosenKind].title.toLowerCase() }} core under {{ KINDS[chosenKind].parts.core }}.
+            </p>
+            <p v-if="!structureFolded && (coreKind.error || kindError)" class="bench-kind-note bench-kind-error" :data-cy="dataTestLabel + '-Bench-Kind-error'">{{ coreKind.error ?? kindError }}</p>
+
             <div v-for="node in structure" :key="node.part" class="bench-part">
                 <button
                     type="button"
                     class="bench-node"
-                    :class="{ 'bench-node-on': selectedPart === node.part, 'bench-node-missing': !node.set }"
+                    :class="{ 'bench-node-on': selectedPart === node.part, 'bench-node-missing': !node.set, 'bench-node-done': node.set && selectedPart !== node.part }"
+                    :data-set="node.set"
                     :data-cy="dataTestLabel + '-Bench-node-' + node.part"
                     :title="structureFolded ? node.title + ': ' + node.lines.join('; ') : null"
                     :aria-expanded="selectedPart === node.part && !structureFolded"
@@ -168,7 +340,8 @@ export default {
                 >
                     <span class="bench-node-title">{{ structureFolded ? node.title.split(' ')[0] : node.title }}</span>
                     <template v-if="!structureFolded">
-                        <span v-for="(line, i) in node.lines" :key="i" class="bench-node-line">{{ line }}</span>
+                        <!-- A finished part stays one line; the selected or missing one says everything. -->
+                        <span v-for="(line, i) in (node.set && selectedPart !== node.part ? node.lines.slice(0, 1) : node.lines)" :key="i" class="bench-node-line">{{ line }}</span>
                     </template>
                 </button>
 
@@ -278,6 +451,18 @@ export default {
                             </span>
                         </div>
                         <div class="bench-pop-row">
+                            <span class="bench-pop-label">Focus mode</span>
+                            <button
+                                type="button"
+                                class="bench-btn"
+                                :class="{ 'bench-btn-on': focusMode }"
+                                :aria-pressed="focusMode"
+                                title="Fades what you are not working on; warnings never fade"
+                                :data-cy="dataTestLabel + '-Bench-focus-mode'"
+                                @click="toggleFocusMode"
+                            >{{ focusMode ? 'On: fading what you are not working on' : 'Off' }}</button>
+                        </div>
+                        <div class="bench-pop-row">
                             <span class="bench-pop-label">Side by side</span>
                             <button
                                 type="button"
@@ -290,6 +475,16 @@ export default {
                     </div>
                 </span>
                 <span class="bench-view-summary" :data-cy="dataTestLabel + '-Bench-View-summary'">{{ viewSummary }}</span>
+                <span class="bench-spacer"></span>
+                <!-- What is left on this stage, and its one main button (P7). -->
+                <span class="bench-next" :data-cy="dataTestLabel + '-Bench-Next'"><i class="pi pi-arrow-right"></i>{{ nextStep.text }}</span>
+                <button
+                    v-if="nextStep.button != null"
+                    type="button"
+                    class="bench-btn bench-main-btn"
+                    :data-cy="dataTestLabel + '-Bench-Next-button'"
+                    @click="followNextStep"
+                >{{ nextStep.button }}</button>
             </div>
 
             <div class="bench-canvas" :data-cy="dataTestLabel + '-Bench-Canvas'">
@@ -447,6 +642,92 @@ export default {
     --bench-sheet-width: 24rem;
 }
 
+.bench-kind {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    padding: 0.4rem 0.75rem;
+    border-bottom: 1px solid var(--p-gray-800);
+}
+.bench-kind-label {
+    color: var(--p-gray-500);
+    font-size: 0.8rem;
+}
+.bench-kind-title {
+    flex: 1;
+    font-weight: 650;
+}
+.bench-kind-note {
+    margin: 0;
+    padding: 0.35rem 0.75rem;
+    font-size: 0.8rem;
+    color: var(--p-warning);
+    border-bottom: 1px solid var(--p-gray-800);
+}
+.bench-kind-error {
+    color: var(--p-danger);
+}
+.bench-modal-back {
+    position: fixed;
+    inset: 0;
+    z-index: 60;
+    background: rgba(var(--p-black-rgb), 0.55);
+    display: flex;
+    align-items: flex-start;
+    justify-content: center;
+    padding-top: 10vh;
+}
+.bench-modal {
+    width: min(40rem, 92vw);
+    background: var(--p-gray-900);
+    border: 1px solid var(--p-gray-700);
+    border-radius: 6px;
+    box-shadow: 0 18px 40px rgba(var(--p-black-rgb), 0.6);
+    padding-bottom: 0.5rem;
+}
+.bench-modal-note {
+    margin: 0;
+    padding: 0.5rem 0.9rem;
+    font-size: 0.85rem;
+    color: var(--p-gray-500);
+}
+.bench-kind-option {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    width: 100%;
+    text-align: left;
+    padding: 0.5rem 0.9rem;
+    background: transparent;
+    color: var(--p-white);
+    border: 0;
+    border-left: 3px solid transparent;
+    border-top: 1px solid var(--p-gray-800);
+    cursor: pointer;
+}
+.bench-kind-option:hover:not(:disabled) {
+    background: var(--p-light);
+}
+.bench-kind-option:disabled {
+    cursor: default;
+    opacity: 0.55;
+}
+.bench-kind-option-on {
+    border-left-color: var(--p-primary);
+    background: rgba(var(--p-primary-rgb), 0.2);
+}
+.bench-kind-option-title {
+    font-weight: 650;
+}
+.bench-kind-option-mark {
+    font-weight: 400;
+    color: var(--p-gray-500);
+}
+.bench-kind-option-line {
+    font-size: 0.8rem;
+    color: var(--p-gray-500);
+}
+
 .bench-structure {
     border-right: 1px solid var(--p-gray-800);
     overflow-y: auto;
@@ -520,6 +801,44 @@ export default {
 .bench-node-line {
     font-size: 0.8rem;
     color: var(--p-gray-500);
+}
+.bench-node-done .bench-node-title::after {
+    content: "";
+    display: inline-block;
+    width: 0.7rem;
+    height: 0.45rem;
+    margin-left: 0.45rem;
+    border: solid var(--p-primary);
+    border-width: 0 0 2px 2px;
+    transform: rotate(-45deg) translateY(-0.2rem);
+}
+.bench-next {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.45rem;
+    font-size: 0.85rem;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.bench-next .pi {
+    color: var(--p-primary);
+    font-size: 0.75rem;
+}
+.bench-main-btn {
+    border-color: var(--p-primary);
+    background: var(--p-primary);
+    color: var(--p-dark);
+    font-weight: 650;
+}
+/* Focus mode: what is not being worked on fades; a missing part (a warning) never does. */
+.bench-focus .bench-node:not(.bench-node-on):not(.bench-node-missing),
+.bench-focus .bench-dock:not(:hover) {
+    opacity: 0.5;
+    transition: opacity 0.15s;
+}
+.bench-focus .bench-structure:hover .bench-node {
+    opacity: 1;
 }
 .bench-node-missing .bench-node-line {
     color: var(--p-warning);

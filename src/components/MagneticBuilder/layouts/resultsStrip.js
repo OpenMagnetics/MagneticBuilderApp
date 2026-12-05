@@ -84,11 +84,16 @@ function windingLossesOf(element, name) {
  * when there is none yet), `parts` the split shown on hover ([{ name, value }], same quantity), `note`
  * a sentence shown on hover, `danger` the reason the value is in the danger colour (null when it is not).
  *
- * `outputs` is mas.outputs[operatingPointIndex]; `findings` MKF's findings on the last simulation;
- * `maximumDimensions` MKF's box of the finished part, [width, height, depth] in m (null until known).
+ * `findings` are MKF's findings on the last simulation; `maximumDimensions` MKF's box of the finished part,
+ * [width, height, depth] in m (null until known). `outputsState` says whether mas.outputs are this design's
+ * ('current'), an earlier state's with a new simulation on its way ('simulating', shown dimmed by the
+ * caller) or an earlier state's with none coming ('stale': nothing is shown).
  */
-export function resultCells(mas, operatingPointIndex, findings, maximumDimensions) {
-    const outputs = mas?.outputs?.[operatingPointIndex] ?? null;
+export function resultCells(mas, operatingPointIndex, findings, maximumDimensions, outputsState) {
+    if (!['current', 'simulating', 'stale'].includes(outputsState)) throw new Error(`Unknown outputs state '${outputsState}'`);
+    const outputs = outputsState === 'stale' ? null : mas?.outputs?.[operatingPointIndex] ?? null;
+    // Findings are on the simulation they came with: only a current one marks a cell.
+    if (outputsState !== 'current') findings = [];
     const windings = mas?.magnetic?.coil?.functionalDescription ?? [];
     const here = (findings ?? []).filter((f) => f.operatingPointIndex == null || f.operatingPointIndex === operatingPointIndex);
     const dangerOf = (key) => here.find((f) => (DANGER_FINDINGS[key] ?? []).includes(f.code))?.message ?? null;

@@ -252,6 +252,10 @@ export const useTaskQueueStore = defineStore('magneticBuilderTaskQueue', {
         // drum's entry of a material list) or 'shell' (a semi-shielded drum's magnetic-epoxy shell,
         // functionalDescription.material[1], ABT #2410). Set by the panel that opens the editor.
         coreMaterialEditTarget: 'core',
+        // The shape families of the kind of magnetic the Build bench is set to (design-flow P5), or null when
+        // no kind restricts them (every other layout). Narrows the family and shape lists like the host's
+        // restrictedShapeFamilies, and never hides the family of the core being edited.
+        kindShapeFamilies: null,
         _windingBlockTimer: null,
         _windingChangedTimer: null,
     }),
@@ -475,11 +479,13 @@ export const useTaskQueueStore = defineStore('magneticBuilderTaskQueue', {
                 // every family in the WASM database even though the rest of
                 // the UI is restricted (e.g. el-choker forces ['t']).
                 const allowed = getRestrictedShapeFamilies();
-                const filtered = allowed
+                const byHost = allowed
                     ? cores.filter(c => allowed.includes(
                         String(c?.functionalDescription?.shape?.family ?? '').toLowerCase()
                     ))
                     : cores;
+                const filtered = this.kindShapeFamilies == null ? byHost
+                    : byHost.filter((c) => this.kindShapeFamilies.includes(c?.functionalDescription?.shape?.family));
                 this.allCoresFromShapesProcessed(true, filtered);
                 return filtered;
             }
@@ -488,7 +494,8 @@ export const useTaskQueueStore = defineStore('magneticBuilderTaskQueue', {
         coreShapeFamiliesGotten(success = true, dataOrMessage = '') {
         },
 
-        async getCoreShapeFamilies(wiringTechnology=null, mas=null) {
+        // byKind: narrow to the bench's kind of magnetic (kindShapeFamilies); false lists every kind's families.
+        async getCoreShapeFamilies(wiringTechnology=null, mas=null, byKind=true) {
             const mkf = await waitForMkf();
             await mkf.ready;
 
@@ -503,6 +510,8 @@ export const useTaskQueueStore = defineStore('magneticBuilderTaskQueue', {
                     if (wiringTechnology == null || wiringTechnology?.toLowerCase() === 'wound' || shapeFamily.toLowerCase() !== 't') {
                         if (allowed != null && shapeFamily !== currentFamily &&
                             !allowed.includes(shapeFamily.toLowerCase())) continue;
+                        if (byKind && this.kindShapeFamilies != null && shapeFamily !== currentFamily &&
+                            !this.kindShapeFamilies.includes(shapeFamily)) continue;
                         coreShapeFamilies.push(shapeFamily);
                     }
                 }
@@ -525,6 +534,26 @@ export const useTaskQueueStore = defineStore('magneticBuilderTaskQueue', {
                 throw new Error(result);
             }
             return result;
+        },
+
+        // Design-flow P5: the shape families the builder offers (hidden and host-restricted ones left out),
+        // each with the core type MKF builds it as: [{ family, coreType }]. The bench groups them into kinds.
+        async getOfferedShapeFamiliesWithCoreTypes(mas) {
+            const families = await this.getCoreShapeFamilies(mas.inputs?.designRequirements?.wiringTechnology ?? null, mas, false);
+            const offered = [];
+            for (const family of families) {
+                offered.push({ family, coreType: await this.getCoreTypeForShapeFamily(family) });
+            }
+            return offered;
+        },
+
+        // Design-flow P5: narrow the family and shape lists to a kind's families (null lifts it). The core
+        // panels listen for this and list their shapes again.
+        kindShapeFamiliesSet(families) {
+            if (families != null && (!Array.isArray(families) || families.some((f) => typeof f !== 'string'))) {
+                throw new Error('The shape families of a kind of magnetic must be a list of family names');
+            }
+            this.kindShapeFamilies = families;
         },
 
         // The current catalogue name of a core shape, as MKF resolves it: MAS renames shapes and keeps
@@ -618,6 +647,8 @@ export const useTaskQueueStore = defineStore('magneticBuilderTaskQueue', {
                     if (!(isToroidal && isPlanarMode)) {
                         if (allowed != null && shapeFamily !== currentFamily &&
                             !allowed.includes(shapeFamily.toLowerCase())) continue;
+                        if (this.kindShapeFamilies != null && shapeFamily !== currentFamily &&
+                            !this.kindShapeFamilies.includes(shapeFamily)) continue;
                         coreShapeFamilies.push(shapeFamily);
                     }
                 }

@@ -1,6 +1,15 @@
 import { defineStore } from 'pinia'
 import { ref } from 'vue'
 
+/**
+ * What a simulation's outputs depend on: the operating points and the magnetic (the design requirements
+ * are judged against the outputs, they do not change them). Outputs are the answer for what is on screen
+ * only while this is unchanged.
+ */
+export function designSignature(mas) {
+    return `${JSON.stringify(mas.inputs?.operatingPoints)}\n${JSON.stringify(mas.magnetic)}`;
+}
+
 // MKF's findings on the last simulation of each MAS store (ABT #1855): simulate returns numbers for
 // every operating point and analyze_results says which of them describe a saturating core, a voltage
 // that is not volt-second balanced, a temperature above a limit or a core past its material's data,
@@ -25,5 +34,28 @@ export const useSimulationFindingsStore = defineStore("simulationFindings", () =
         return findingsByMas.value[masStoreId] ?? [];
     }
 
-    return { findingsByMas, set, clear, of };
+    // MAS store id -> the designSignature its stored outputs were simulated for (design-flow P4/P5: the bench's
+    // strip and sheet show outputs only for the design on screen), and how many simulations are on their way.
+    const simulatedFor = ref({});
+    const simulating = ref({});
+
+    function simulationStarted(masStoreId) {
+        simulating.value = { ...simulating.value, [masStoreId]: (simulating.value[masStoreId] ?? 0) + 1 };
+    }
+
+    /** `signature`: the design the outputs now held are for; null when the simulation failed and left none. */
+    function simulationEnded(masStoreId, signature) {
+        const running = simulating.value[masStoreId] ?? 0;
+        if (running <= 0) throw new Error(`A simulation of '${masStoreId}' ended that never started`);
+        simulating.value = { ...simulating.value, [masStoreId]: running - 1 };
+        simulatedFor.value = { ...simulatedFor.value, [masStoreId]: signature };
+    }
+
+    /** 'current': the outputs are this design's; 'simulating': they are an earlier state's and a new simulation is on its way; 'stale': neither. */
+    function outputsState(masStoreId, mas) {
+        if (simulatedFor.value[masStoreId] != null && simulatedFor.value[masStoreId] === designSignature(mas)) return 'current';
+        return (simulating.value[masStoreId] ?? 0) > 0 ? 'simulating' : 'stale';
+    }
+
+    return { findingsByMas, set, clear, of, simulatedFor, simulating, simulationStarted, simulationEnded, outputsState };
 });
