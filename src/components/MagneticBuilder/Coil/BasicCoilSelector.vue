@@ -1751,6 +1751,14 @@ export default {
             const coilDataBobbin = Array.isArray(this.masStore.mas.magnetic.coil.bobbin)
                 ? this.masStore.mas.magnetic.coil.bobbin[0]
                 : this.masStore.mas.magnetic.coil.bobbin;
+            // No bobbin yet: the "Dummy" placeholder stays until the core selector has made
+            // one from the completed core (a material picked after the wires, say). There is
+            // nothing to write the settings into; they stay in localData, and the
+            // bobbinFromCoreShapeGenerated handler calls this again once the bobbin exists.
+            // wind() skips the same state.
+            if (coilDataBobbin == null || typeof coilDataBobbin === 'string') {
+                return;
+            }
             if (coilDataBobbin.processedDescription == null) {
                 coilDataBobbin.processedDescription = {};
             }

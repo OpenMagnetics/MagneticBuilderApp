@@ -56,8 +56,27 @@ export default {
                 : null;
             return s ? `${s.topOrLeftMargin}|${s.bottomOrRightMargin}` : '';
         },
+        // Which way the margins run is a property of the processed bobbin. This panel
+        // is rendered (hidden, v-show) from the moment the builder mounts, and until
+        // the core is complete (a wire chosen before a material, say) the bobbin is
+        // still the "Dummy" placeholder: no margins exist yet, so there is nothing to
+        // describe. Reading the orientation off it threw on every render.
+        marginsOrientation() {
+            const bobbin = this.masStore.mas.magnetic.coil.bobbin;
+            if (bobbin == null || typeof bobbin === 'string') {
+                return null;
+            }
+            const processed = effectiveBobbin(bobbin).processedDescription;
+            if (processed == null) {
+                return null;
+            }
+            return processed.windingWindows[0].sectionsOrientation;
+        },
         topOrLeftMarginTooltip() {
-            if (effectiveBobbin(this.masStore.mas.magnetic.coil.bobbin).processedDescription.windingWindows[0].sectionsOrientation == 'contiguous') {
+            if (this.marginsOrientation == null) {
+                return null;
+            }
+            if (this.marginsOrientation == 'contiguous') {
                 return tooltipsMagneticBuilder.leftMargin;
             }
             else {
@@ -65,7 +84,10 @@ export default {
             }
         },
         bottomOrRightMarginTooltip() {
-            if (effectiveBobbin(this.masStore.mas.magnetic.coil.bobbin).processedDescription.windingWindows[0].sectionsOrientation == 'contiguous') {
+            if (this.marginsOrientation == null) {
+                return null;
+            }
+            if (this.marginsOrientation == 'contiguous') {
                 return tooltipsMagneticBuilder.rightMargin;
             }
             else {
@@ -106,8 +128,11 @@ export default {
             }
         },
         topOrInnerMarginUpdated(sectionIndex) {
-            if (!this.blockingRebounds) {
-                const isMarginHorizontal = effectiveBobbin(this.masStore.mas.magnetic.coil.bobbin).processedDescription.windingWindows[0].sectionsOrientation == "contiguous";
+            // Without a processed bobbin there is no winding window to fit a margin into;
+            // the input's mount-time update is not an edit (the panel is hidden until a
+            // coil with sections exists).
+            if (!this.blockingRebounds && this.marginsOrientation != null) {
+                const isMarginHorizontal = this.marginsOrientation == "contiguous";
 
                 this.taskQueueStore.checkIfFits(this.masStore.mas.magnetic.coil.bobbin, this.data.dataPerSection[sectionIndex].topOrLeftMargin, isMarginHorizontal).then((fits) => {
                     if (fits) {
@@ -124,8 +149,11 @@ export default {
             }
         },
         bottomOrOuterMarginUpdated(sectionIndex) {
-            if (!this.blockingRebounds) {
-                const isMarginHorizontal = effectiveBobbin(this.masStore.mas.magnetic.coil.bobbin).processedDescription.windingWindows[0].sectionsOrientation == "contiguous";
+            // Without a processed bobbin there is no winding window to fit a margin into;
+            // the input's mount-time update is not an edit (the panel is hidden until a
+            // coil with sections exists).
+            if (!this.blockingRebounds && this.marginsOrientation != null) {
+                const isMarginHorizontal = this.marginsOrientation == "contiguous";
                 this.taskQueueStore.checkIfFits(this.masStore.mas.magnetic.coil.bobbin, this.data.dataPerSection[sectionIndex].bottomOrRightMargin, isMarginHorizontal).then((fits) => {
                     if (fits) {
                         this.$emit('marginUpdated', sectionIndex);

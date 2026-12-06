@@ -88,6 +88,19 @@ export default {
         }
     },
     computed: {
+        // The coil needs a bobbin, and a bobbin needs a complete core. A core with a
+        // shape but no material yet (the isolated app lets a wire be chosen first) is
+        // not processed and has only the "Dummy" bobbin placeholder; the coil panel
+        // mounted on it threw on every render and on every margin update. Same test
+        // as BasicCoreSelector's coreIncomplete.
+        missingMaterial() {
+            const fd = this.masStore.mas.magnetic.core?.functionalDescription;
+            if (fd == null) return true;
+            const material = Array.isArray(fd.material) ? fd.material[0] : fd.material;
+            return material == null
+                || (typeof material === 'string' && material === '')
+                || (typeof material === 'object' && (material.name == null || material.name === ''));
+        },
         missingWires() {
             let isMissingWires = false;
             this.masStore.mas.magnetic.coil.functionalDescription.forEach((winding, index) => {
@@ -236,8 +249,9 @@ export default {
 
 <template>
     <h5 v-if="masStore.mas.magnetic.core == null || masStore.mas.magnetic.core.functionalDescription.shape == ''" class="text-danger my-2">Select a core first</h5>
+    <h5 v-else-if="missingMaterial" class="text-danger my-2">Select a core material</h5>
     <h5 v-if="missingWires" class="text-danger my-2">Select wires</h5>
-    <div v-if="!missingWires && masStore.mas.magnetic.core != null && masStore.mas.magnetic.core.functionalDescription.shape != ''" class="container">
+    <div v-if="!missingWires && !missingMaterial && masStore.mas.magnetic.core != null && masStore.mas.magnetic.core.functionalDescription.shape != ''" class="container">
         <div class="row">
             <BasicCoilSelector
                 :showInfoPanel="showInfoPanel"
