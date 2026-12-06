@@ -8,6 +8,7 @@ import CoilInfo from '../Coil/CoilInfo.vue'
 import GraphPanel from '../GraphPanel.vue'
 import SpecSheet from './SpecSheet.vue'
 import ResultsStrip from './ResultsStrip.vue'
+import BenchEngineDrawings, { EngineDrawing } from './BenchEngineDrawings.vue'
 import Magnetic2DVisualizer from '/WebSharedComponents/Common/Magnetic2DVisualizer.vue'
 import Magnetic3DVisualizer from '/WebSharedComponents/Common/Magnetic3DVisualizer.vue'
 </script>
@@ -34,16 +35,22 @@ import { useMagneticBuilderSettingsStore } from '../../../stores/magneticBuilder
  *
  * The spec sheet (P3) sits on the right, folded to its counts until opened; the results strip (P4) sits
  * under the drawing, always in view. The kind of magnetic (P5) heads the structure: it names the parts
- * and narrows the cores the core editor offers. Not here yet: the
- * history and the B-in-core and loss-map views (they wait on an engine binding).
+ * and narrows the cores the core editor offers. The physics views (P10): flux density in the core, core loss density
+ * and wire losses on the canvas, from MKF's Painter.
  */
 const LENSES = {
     [PLOT_MODES.BASIC]: 'Geometry',
     [PLOT_MODES.MAGNETIC_FIELD]: 'H field',
     [PLOT_MODES.ELECTRIC_FIELD]: 'Electric field',
     [PLOT_MODES.TEMPERATURE_FIELD]: 'Temperature',
+    [PLOT_MODES.CORE_FLUX_DENSITY]: 'B in core',
+    [PLOT_MODES.CORE_LOSS_DENSITY]: 'Core loss density',
+    [PLOT_MODES.WIRES_LOSSES]: 'Wire losses',
     [PLOT_MODES.CONNECTIONS_YZ]: 'Connections',
 };
+
+// Views drawn from the operating point's excitation: offered only where the bench simulates.
+const SIMULATED_LENSES = new Set([PLOT_MODES.TEMPERATURE_FIELD, PLOT_MODES.CORE_FLUX_DENSITY, PLOT_MODES.CORE_LOSS_DENSITY, PLOT_MODES.WIRES_LOSSES]);
 
 // How long a change of completeness must hold before the structure folds or opens for it (P7).
 const COMPLETENESS_SETTLE_MS = 1200;
@@ -53,6 +60,8 @@ const LOOK_FROM = Object.freeze({ Section: 'section', Solid: 'solid' });
 const DOCK_TABS = {
     numbers: 'Numbers',
     graphs: 'Graphs',
+    loop: 'Time and B-H loop',
+    thermal: 'Thermal circuit',
 };
 
 export default {
@@ -67,6 +76,7 @@ export default {
             LOOK_FROM,
             PLOT_MODES,
             DOCK_TABS,
+            EngineDrawing,
             selectedPart: BenchPart.Core,
             // Folded when every part is set, open on the first missing part otherwise (P7); a fold the user
             // chooses holds until the design goes from complete to incomplete or back.
@@ -157,6 +167,7 @@ export default {
         availableLenses() {
             return Object.fromEntries(Object.entries(LENSES).filter(([mode]) => {
                 if (mode === PLOT_MODES.TEMPERATURE_FIELD) return this.enableTemperaturePlot && this.enableSimulation;
+                if (SIMULATED_LENSES.has(mode)) return this.enableSimulation;
                 if (mode === PLOT_MODES.CONNECTIONS_YZ) return this.realWinding;
                 return true;
             }));
@@ -633,6 +644,19 @@ export default {
                     />
                     <p v-else-if="!enableGraphs" class="bench-note">Graphs are off. Turn them on in the builder's Settings.</p>
                     <p v-else class="bench-note">The graphs need a wound coil: a core, a wire and its turns.</p>
+                </div>
+
+                <!-- P10: MKF's drawings at the operating point shown; drawn only while their tab is open. -->
+                <div v-if="dockTab === 'loop' || dockTab === 'thermal'" class="bench-dock-body" :data-cy="dataTestLabel + '-Bench-Dock-' + dockTab">
+                    <BenchEngineDrawings
+                        v-if="enableSimulation"
+                        :key="dockTab"
+                        :masStore="masStore"
+                        :operatingPointIndex="operatingPointIndex"
+                        :drawings="dockTab === 'loop' ? [EngineDrawing.BhLoopAnimation, EngineDrawing.BhWaveformAnimation] : [EngineDrawing.ThermalCircuit]"
+                        :dataTestLabel="dataTestLabel + '-Bench-Drawings'"
+                    />
+                    <p v-else class="bench-note">Simulation is off in this builder, so the engine has no operating point to draw.</p>
                 </div>
             </div>
         </section>
