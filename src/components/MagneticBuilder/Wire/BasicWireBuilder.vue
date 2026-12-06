@@ -206,7 +206,18 @@ export default {
                         newElementsCoil.push(this.masStore.mas.magnetic.coil.functionalDescription[i]);
                     }
                     else {
-                        newElementsCoil.push({'name': toTitleCase(isolationSideOrdered[i])});
+                        // A complete winding, in the same "no wire chosen yet" state the
+                        // first winding of a new design starts in (wire: ""). A bare
+                        // {name} is not a MAS winding, and the wire panel cannot work on
+                        // it: with no `wire` field it never loaded the Type options, so
+                        // an added winding showed "No available options".
+                        newElementsCoil.push({
+                            name: toTitleCase(isolationSideOrdered[i]),
+                            numberTurns: 1,
+                            numberParallels: 1,
+                            isolationSide: isolationSideOrdered[i].toLowerCase(),
+                            wire: "",
+                        });
                     }
                 }
                 for (let operationPointIndex = 0; operationPointIndex < this.masStore.mas.inputs.operatingPoints.length; operationPointIndex++) {
