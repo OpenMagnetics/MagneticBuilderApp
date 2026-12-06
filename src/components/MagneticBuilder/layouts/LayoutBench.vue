@@ -9,6 +9,7 @@ import GraphPanel from '../GraphPanel.vue'
 import SpecSheet from './SpecSheet.vue'
 import ResultsStrip from './ResultsStrip.vue'
 import BenchEngineDrawings, { EngineDrawing } from './BenchEngineDrawings.vue'
+import BenchFitProblems from './BenchFitProblems.vue'
 import Magnetic2DVisualizer from '/WebSharedComponents/Common/Magnetic2DVisualizer.vue'
 import Magnetic3DVisualizer from '/WebSharedComponents/Common/Magnetic3DVisualizer.vue'
 </script>
@@ -16,7 +17,7 @@ import Magnetic3DVisualizer from '/WebSharedComponents/Common/Magnetic3DVisualiz
 <script>
 import { BUILDER_LAYOUT_PROPS, BUILDER_LAYOUT_EMITS } from './layoutProps.js'
 import { PLOT_MODES } from '/WebSharedComponents/Common/Magnetic2DVisualizer.vue'
-import { benchStructure, BenchPart } from './benchStructure.js'
+import { benchStructure, BenchPart, BenchView } from './benchStructure.js'
 import { KINDS, MagneticKind, kindOfFamily, kindOfCore } from './magneticKind.js'
 import { focusMode, setFocusMode } from './focusMode.js'
 import { shapeFamilyLabel } from '../Core/CoreShapeSelector.vue'
@@ -62,6 +63,7 @@ const DOCK_TABS = {
     graphs: 'Graphs',
     loop: 'Time and B-H loop',
     thermal: 'Thermal circuit',
+    fit: 'Fit problems',
 };
 
 export default {
@@ -216,9 +218,8 @@ export default {
         // Another page of the flow asked for a part (Verify's "Go to").
         const requested = this.taskQueueStore.benchPartRequest;
         if (requested != null) {
-            if (!Object.values(BenchPart).includes(requested)) throw new Error(`Unknown bench part '${requested}'`);
             this.taskQueueStore.benchPartRequested(null);
-            this.$nextTick(() => this.selectPart(requested));
+            this.$nextTick(() => this.goTo(requested.part, requested.view));
         }
         this.subscriptions.push(this.taskQueueStore.$onAction(({ name, args, after }) => {
             after(() => {
@@ -263,6 +264,17 @@ export default {
         selectPart(part) {
             this.selectedPart = part;
             this.structureFolded = false;
+        },
+        /** A finding's "Go to": its part, and the view that shows the problem (the fit problems, on the geometry). */
+        goTo(part, view) {
+            if (!Object.values(BenchPart).includes(part)) throw new Error(`Unknown bench part '${part}'`);
+            if (view != null && !Object.values(BenchView).includes(view)) throw new Error(`Unknown bench view '${view}'`);
+            this.selectPart(part);
+            if (view === BenchView.FitProblems) {
+                this.lookFrom = LOOK_FROM.Section;
+                this.lenses = [PLOT_MODES.BASIC];
+                this.dockTab = 'fit';
+            }
         },
         chooseLens(mode) {
             if (!(mode in LENSES)) throw new Error(`Unknown bench view '${mode}'`);
@@ -543,6 +555,7 @@ export default {
                             :coilFits="true"
                             :plotModeInit="mode"
                             :availablePlotModes="Object.keys(availableLenses)"
+                            :wholeSection="true"
                             :includeFringingInit="$stateStore.magnetic2DVisualizerState.includeFringing"
                             :enableTemperaturePlot="enableTemperaturePlot"
                             :backgroundColor="'var(--p-dark)'"
@@ -658,6 +671,11 @@ export default {
                     />
                     <p v-else class="bench-note">Simulation is off in this builder, so the engine has no operating point to draw.</p>
                 </div>
+
+                <!-- P10: MKF's judgement of the copper that does not fit; the drawing paints the same problems red. -->
+                <div v-if="dockTab === 'fit'" class="bench-dock-body" :data-cy="dataTestLabel + '-Bench-Dock-fit'">
+                    <BenchFitProblems :masStore="masStore" :dataTestLabel="dataTestLabel + '-Bench-Fit'" />
+                </div>
             </div>
         </section>
 
@@ -667,7 +685,7 @@ export default {
             :masStore="masStore"
             :operatingPointIndex="operatingPointIndex"
             :dataTestLabel="dataTestLabel"
-            @goTo="selectPart"
+            @goTo="goTo"
         />
     </div>
 </template>

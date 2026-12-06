@@ -89,8 +89,10 @@ export default {
             }));
             const findings = findingRows(this.outputsCurrent ? this.findingsStore.of(this.masStore.$id) : [], this.masStore.mas).map((finding, i) => ({
                 id: `finding-${i}`,
+                code: finding.code,
                 name: finding.operatingPointName == null ? finding.title : `${finding.title}, ${finding.operatingPointName}`,
                 part: finding.part,
+                view: finding.view ?? null,
                 verdict: finding.verdict,
                 detail: finding.message,
                 value: '',
@@ -204,6 +206,7 @@ export default {
                     :class="'sheet-row-' + row.verdict"
                     :data-cy="dataTestLabel + '-Bench-SpecSheet-row-' + row.id"
                     :data-verdict="row.verdict"
+                    :data-code="row.code ?? null"
                 >
                     <i class="pi sheet-mark" :class="[VERDICT_MARKS[row.verdict].icon, 'sheet-' + row.verdict]" :title="VERDICT_MARKS[row.verdict].label"></i>
                     <div class="sheet-text">
@@ -216,7 +219,7 @@ export default {
                         type="button"
                         class="sheet-go"
                         :data-cy="dataTestLabel + '-Bench-SpecSheet-go-' + row.id"
-                        @click="$emit('goTo', row.part)"
+                        @click="$emit('goTo', row.part, row.view ?? null)"
                     >Go to {{ PART_NAMES[row.part] }}</button>
                 </div>
             </section>

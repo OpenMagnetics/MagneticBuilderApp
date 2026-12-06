@@ -8,7 +8,7 @@
  * A value that is not there yet (no simulation, a winding without turns) gives no verdict, never an
  * invented one; a requirement the bench does not check yet says so.
  */
-import { BenchPart } from './benchStructure.js'
+import { BenchPart, BenchView } from './benchStructure.js'
 
 /** The verdict of a row. THIN (passes, close to its limit) waits for MKF's margin verdict (ABT #2995). */
 export const Verdict = Object.freeze({
@@ -59,13 +59,13 @@ export const FINDINGS = Object.freeze({
     WINDING_TEMPERATURE_LIMIT_NOT_STATED: { title: 'Winding temperature not checked', verdict: Verdict.Model, part: BenchPart.Windings },
     NO_THERMAL_OPERATING_POINT: { title: 'No thermal operating point', verdict: Verdict.Fail, part: null },
     EDGEWISE_BEND_BELOW_COATING_MANDREL: { title: 'Edgewise bend tighter than the coating allows', verdict: Verdict.Fail, part: BenchPart.Arrangement },
-    LEAD_COLLIDES_WITH_TURNS: { title: 'Lead crosses a turn', verdict: Verdict.Fail, part: BenchPart.Arrangement },
+    LEAD_COLLIDES_WITH_TURNS: { title: 'Lead crosses a turn', verdict: Verdict.Fail, part: BenchPart.Arrangement, view: BenchView.FitProblems },
     LEAD_ROUTE_NOT_MODELLED: { title: 'Lead route not modelled in full', verdict: Verdict.Model, part: BenchPart.Arrangement },
-    TURNS_OVERLAP: { title: 'Turns overlap', verdict: Verdict.Fail, part: BenchPart.Arrangement },
-    LEADS_COLLIDE: { title: 'Leads collide', verdict: Verdict.Fail, part: BenchPart.Arrangement },
-    TURNS_OUTSIDE_WINDOW: { title: 'Turns outside the window', verdict: Verdict.Fail, part: BenchPart.Arrangement },
+    TURNS_OVERLAP: { title: 'Turns overlap', verdict: Verdict.Fail, part: BenchPart.Arrangement, view: BenchView.FitProblems },
+    LEADS_COLLIDE: { title: 'Leads collide', verdict: Verdict.Fail, part: BenchPart.Arrangement, view: BenchView.FitProblems },
+    TURNS_OUTSIDE_WINDOW: { title: 'Turns outside the window', verdict: Verdict.Fail, part: BenchPart.Arrangement, view: BenchView.FitProblems },
     TURN_OUTLINES_NOT_EVALUABLE: { title: 'Turn collisions not checked', verdict: Verdict.Model, part: BenchPart.Arrangement },
-    LEAD_EXIT_CLASHES: { title: 'Lead exit clashes', verdict: Verdict.Fail, part: BenchPart.Arrangement },
+    LEAD_EXIT_CLASHES: { title: 'Lead exit clashes', verdict: Verdict.Fail, part: BenchPart.Arrangement, view: BenchView.FitProblems },
     OUTSIDE_MODEL_VALIDITY: { title: 'Result outside the model', verdict: Verdict.Model, part: BenchPart.Core },
 });
 

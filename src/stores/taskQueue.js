@@ -549,9 +549,10 @@ export const useTaskQueueStore = defineStore('magneticBuilderTaskQueue', {
             return offered;
         },
 
-        // Design-flow P13: ask the bench to open a part when it opens (it clears the request).
-        benchPartRequested(part) {
-            this.benchPartRequest = part;
+        // Design-flow P13: ask the bench to open a part when it opens (it clears the request), and with it a view
+        // (BenchView, P10) or null.
+        benchPartRequested(part, view = null) {
+            this.benchPartRequest = part == null ? null : { part, view };
         },
 
         // Design-flow P5: narrow the family and shape lists to a kind's families (null lifts it). The core

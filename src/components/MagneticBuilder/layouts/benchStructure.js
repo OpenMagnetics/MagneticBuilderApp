@@ -15,6 +15,12 @@ export const BenchPart = Object.freeze({
     Arrangement: 'arrangement',
 });
 
+// What the bench shows with a part when a finding sends the reader there (design-flow P10): the fit problems for a
+// finding about copper that does not fit.
+export const BenchView = Object.freeze({
+    FitProblems: 'fitProblems',
+});
+
 // MAS gap types by the names the builder's gap editor shows.
 const GAP_TYPE_NAMES = { subtractive: 'ground', additive: 'spacer', residual: 'residual' };
 const gapTypeName = (type) => {
