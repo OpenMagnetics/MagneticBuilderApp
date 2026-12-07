@@ -824,8 +824,11 @@ function openWindowMenu(window, event) {
         lateralWound: windowWrapsLateralLeg(window.index),
         sectionsOrientation: window.sectionsOrientation ?? 'overlapping',
         sectionsAlignment: window.sectionsAlignment ?? 'innerOrTop',
-        // Unset reads as Z in the engine, so show Z rather than an empty picker.
-        windingOrder: window.windingOrder ?? 'Z',
+        // Unset reads as Z in the engine on a concentric window, so show Z rather than an empty
+        // picker. A toroid with no stated order is wound U (ABT #2879): only a stated Z gets the
+        // return on the top face, so show what the engine does.
+        windingOrder: window.windingOrder ?? (model.value.kind === 'toroidal' ? 'U' : 'Z'),
+        toroidal: model.value.kind === 'toroidal',
         x: plotBounds != null ? Math.max(0, Math.min(event.clientX - plotBounds.left, plotBounds.width - 220)) : 0,
         y: plotBounds != null ? Math.max(0, event.clientY - plotBounds.top) : 0,
     };
@@ -1071,6 +1074,9 @@ function columnLabel(column) {
 // window gear by the leg its window wraps (schema default: no column edge →
 // the main column).
 function windowLabel(window) {
+    if (model.value.kind === 'toroidal') {
+        return 'Toroid';
+    }
     const column = model.value.core.columns?.[window.column ?? 0] ?? model.value.core.columns?.[0];
     if (column == null) {
         return 'Window ' + window.index;
@@ -1924,7 +1930,7 @@ function endTransformDrag() {
                      in-plot gear intercepted the rotate/edge drags twice): one
                      chip per winding window, plus the selected section's. -->
                 <button
-                    v-for="window in (editable && model.kind !== 'toroidal' ? model.windows : [])"
+                    v-for="window in (editable ? (model.kind === 'toroidal' ? [model.toroidalWindow] : model.windows) : [])"
                     :key="'window-gear' + window.index"
                     type="button"
                     class="winding-studio-chip winding-studio-custom-chip"
@@ -2584,10 +2590,12 @@ function endTransformDrag() {
                         <select
                             v-model="windowMenu.windingOrder"
                             :data-cy="dataTestLabel + '-WindingStudio-window-winding-order'"
-                            title="Z winds every layer in the same direction with a return wire; U alternates direction every layer (back-and-forth)"
+                            :title="windowMenu.toroidal
+                                ? 'Z winds every ring forward and returns from each ring to the next over the core\'s top face; U winds every other ring back, each ring starting where the previous one closed'
+                                : 'Z winds every layer in the same direction with a return wire; U alternates direction every layer (back-and-forth)'"
                         >
-                            <option value="Z">Z — same direction, return wire</option>
-                            <option value="U">U — alternating (back-and-forth)</option>
+                            <option value="Z">{{ windowMenu.toroidal ? 'Z — every ring forward, return on the top face' : 'Z — same direction, return wire' }}</option>
+                            <option value="U">{{ windowMenu.toroidal ? 'U — every other ring back' : 'U — alternating (back-and-forth)' }}</option>
                         </select>
                     </label>
                     <button

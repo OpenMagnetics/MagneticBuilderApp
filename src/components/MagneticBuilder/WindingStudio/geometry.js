@@ -613,6 +613,16 @@ function buildToroidalStudioModel(magnetic) {
         bobbin: [],
         windows: [],
         windowRadius,
+        // The round window's layout knobs, for the Studio's window gear (a toroid has no
+        // rectangular `windows`). windingOrder null = unstated, which a toroid winds as U
+        // (ABT #2879: only a stated Z returns over the top face).
+        toroidalWindow: {
+            index: 0,
+            column: null,
+            sectionsOrientation: bobbinWindow?.sectionsOrientation ?? null,
+            sectionsAlignment: bobbinWindow?.sectionsAlignment ?? null,
+            windingOrder: bobbinWindow?.windingOrder ?? null,
+        },
         sectionsOrientation: bobbinWindow?.sectionsOrientation ?? null,
         sections,
         layers: [],
@@ -644,6 +654,7 @@ export function buildConnectionViews(layout) {
     for (const space of layout.markers ?? []) {
         if (space.layer != null && space.layer !== '') continue;   // squeeze: no copper
         if (space.plane === 'FRONT_YZ') continue;                  // out of this projection
+        if (space.plane === 'TOROID_TOP_FACE') continue;           // ABT #2879: a toroid's Z return, on the top face
         const coordinates = space.coordinates ?? [];
         const dimensions = space.dimensions ?? [];
         if (coordinates.length < 2 || dimensions.length < 2) continue;
