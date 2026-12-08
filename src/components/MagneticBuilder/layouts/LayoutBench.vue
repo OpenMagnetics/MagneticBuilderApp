@@ -709,8 +709,16 @@ export default {
     background: var(--p-dark);
     color: var(--p-white);
 }
+/* Folded, the column is wide enough for its longest part name ("Arrangement") with the done tick after it. */
 .bench-folded {
-    --bench-structure-width: 6.5rem;
+    --bench-structure-width: 9.5rem;
+}
+.bench-folded .bench-node {
+    padding-left: 0.5rem;
+    padding-right: 0.5rem;
+}
+.bench-folded .bench-node-title {
+    white-space: nowrap;
 }
 .bench-sheet-open {
     --bench-sheet-width: 24rem;
