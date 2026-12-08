@@ -98,20 +98,20 @@ export default {
 </template>
 
 <style scoped>
+/* Every value is shown whole (ABT #3276): a cell is never narrower than its value, and on a narrow canvas the
+   cells wrap onto a second row. The 1px gap over the rule colour draws the lines between cells in both rows. */
 .rstrip {
     display: flex;
     flex: none;
+    flex-wrap: wrap;
+    gap: 1px;
     border-top: 1px solid var(--p-gray-800);
-    background: var(--p-dark);
+    background: var(--p-gray-800);
 }
 .rstrip-cell {
     flex: 1 1 0;
-    min-width: 0;
     padding: 0.4rem 0.75rem;
-    border-right: 1px solid var(--p-gray-800);
-}
-.rstrip-cell:last-child {
-    border-right: 0;
+    background: var(--p-dark);
 }
 .rstrip-title {
     display: block;
@@ -125,8 +125,6 @@ export default {
     font-weight: 600;
     color: var(--p-white);
     white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
 }
 .rstrip-busy .rstrip-value {
     opacity: 0.5;

@@ -221,9 +221,13 @@ export default {
             this.taskQueueStore.benchPartRequested(null);
             this.$nextTick(() => this.goTo(requested.part, requested.view));
         }
+        // The drawings follow the design: redrawn when the engine rebuilt it, processed a core, or wound the coil.
+        // Without 'wound' a coil wound on the bench (wires advised after the core) left the section blank, the
+        // last redraw having come with the core, before there were turns to draw.
+        const REDRAW_ON = ['magneticBuilderReady', 'masAutocompleted', 'coreProcessed', 'wound', 'planarWound'];
         this.subscriptions.push(this.taskQueueStore.$onAction(({ name, args, after }) => {
             after(() => {
-                if ((name === 'magneticBuilderReady' || name === 'masAutocompleted' || name === 'coreProcessed') && args[0] !== false) {
+                if (REDRAW_ON.includes(name) && args[0] !== false) {
                     this.redraw += 1;
                 }
             });
@@ -524,15 +528,18 @@ export default {
                     :data-cy="dataTestLabel + '-Bench-Resimulate'"
                     @click="$stateStore.resimulate()"
                 ><i class="pi pi-refresh"></i> Simulate</button>
-                <!-- What is left on this stage, and its one main button (P7). -->
-                <span class="bench-next" :data-cy="dataTestLabel + '-Bench-Next'"><i class="pi pi-arrow-right"></i>{{ nextStep.text }}</span>
-                <button
-                    v-if="nextStep.button != null"
-                    type="button"
-                    class="bench-btn bench-main-btn"
-                    :data-cy="dataTestLabel + '-Bench-Next-button'"
-                    @click="followNextStep"
-                >{{ nextStep.button }}</button>
+                <!-- What is left on this stage, and its one main button (P7): one group, so on a narrow canvas the
+                     line and its button move to the next row together, on the right. -->
+                <span class="bench-next-group">
+                    <span class="bench-next" :data-cy="dataTestLabel + '-Bench-Next'"><i class="pi pi-arrow-right"></i>{{ nextStep.text }}</span>
+                    <button
+                        v-if="nextStep.button != null"
+                        type="button"
+                        class="bench-btn bench-main-btn"
+                        :data-cy="dataTestLabel + '-Bench-Next-button'"
+                        @click="followNextStep"
+                    >{{ nextStep.button }}</button>
+                </span>
             </div>
 
             <div class="bench-canvas" :data-cy="dataTestLabel + '-Bench-Canvas'">
@@ -879,14 +886,20 @@ export default {
     border-width: 0 0 2px 2px;
     transform: rotate(-45deg) translateY(-0.2rem);
 }
+/* The next step is read whole: on a narrow canvas the group takes a second row of the bar, and the line wraps
+   there if it must (ABT #3276). */
+.bench-next-group {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.6rem;
+    margin-left: auto;
+    min-width: 0;
+}
 .bench-next {
     display: inline-flex;
     align-items: center;
     gap: 0.45rem;
     font-size: 0.85rem;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
 }
 .bench-next .pi {
     color: var(--p-primary);
@@ -926,6 +939,8 @@ export default {
 
 .bench-canvas-bar {
     position: relative;
+    flex-wrap: wrap;
+    row-gap: 0.3rem;
 }
 .bench-view {
     position: relative;
@@ -1018,8 +1033,11 @@ export default {
 .bench-dock-open {
     flex: 0 0 45%;
 }
+/* With the structure and the spec sheet both open the middle column is narrow: the tabs wrap onto a second
+   line rather than running under the spec sheet, where they could not be clicked (ABT #3276). */
 .bench-dock-tabs {
     gap: 0.25rem;
+    flex-wrap: wrap;
 }
 .bench-tab {
     border-color: transparent;
