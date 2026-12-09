@@ -534,6 +534,25 @@ export default {
             class="row"
             v-if="$stateStore.magneticBuilder.mode.core == $stateStore.MagneticBuilderModes.Advanced"
         >
+            <!-- The bench has no tool menu, so the custom core's actions are shown here; without them
+                 Customize had no way back to the design (bug report 207). -->
+            <div v-if="layout == 'bench'" class="mb-advanced-actions" :data-cy="dataTestLabel + '-AdvancedCore-actions'">
+                <button
+                    v-for="submode in ['Shape', 'Gapping', 'Material']"
+                    :key="submode"
+                    :data-cy="dataTestLabel + '-AdvancedCore-Edit' + submode"
+                    class="btn btn-sm"
+                    :class="$stateStore.magneticBuilder.submode.core == $stateStore.MagneticBuilderCoreSubmodes[submode] ? 'btn-secondary' : 'btn-outline-secondary'"
+                    @click="$stateStore.magneticBuilder.submode.core = $stateStore.MagneticBuilderCoreSubmodes[submode]"
+                >{{ submode }}</button>
+                <span class="flex-grow-1"></span>
+                <button :data-cy="dataTestLabel + '-AdvancedCore-Apply'" class="btn btn-sm btn-primary" @click="$stateStore.applyChanges()">
+                    <i class="pi pi-check me-1"></i>Apply changes
+                </button>
+                <button :data-cy="dataTestLabel + '-AdvancedCore-Cancel'" class="btn btn-sm btn-outline-danger" @click="$stateStore.cancelChanges()">
+                    <i class="pi pi-times me-1"></i>Cancel
+                </button>
+            </div>
             <AdvancedCoreSelector
                 :dataTestLabel="dataTestLabel + '-AdvancedCoreSelector'"
                 :masStore="masStore"
@@ -544,6 +563,12 @@ export default {
             class="row gx-0"
             v-else-if="$stateStore.magneticBuilder.mode.coil == $stateStore.MagneticBuilderModes.Advanced"
         >
+            <div v-if="layout == 'bench'" class="mb-advanced-actions" :data-cy="dataTestLabel + '-AdvancedCoil-actions'">
+                <span class="flex-grow-1"></span>
+                <button :data-cy="dataTestLabel + '-AdvancedCoil-Close'" class="btn btn-sm btn-outline-secondary" @click="$stateStore.closeCoilAdvancedInfo()">
+                    <i class="pi pi-times me-1"></i>Close
+                </button>
+            </div>
             <AdvancedCoilInfo
                 :dataTestLabel="dataTestLabel + '-AdvancedCoilInfo'"
                 :masStore="masStore"
@@ -560,6 +585,13 @@ export default {
 </template>
 
 <style scoped>
+.mb-advanced-actions {
+    display: flex;
+    gap: 0.5rem;
+    align-items: center;
+    padding: 0.5rem 0;
+    width: 100%;
+}
 .mb-calc-issue-dismiss {
     background: none;
     border: none;
