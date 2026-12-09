@@ -11,6 +11,11 @@ import { useTaskQueueStore } from '../../../stores/taskQueue'
 export default {
     emits: ['wireUpdated', 'turnsUpdated', 'windingIndexChanged'],
     props: {
+        /** The bench, which has no requirements step before it, sets the number of windings here too. */
+        showNumberWindings: {
+            type: Boolean,
+            default: false,
+        },
         /** Passed through: a layout may place the wire's numbers elsewhere. */
         showInfoPanel: {
             type: Boolean,
@@ -257,7 +262,7 @@ export default {
     <h5 v-if="masStore.mas.magnetic.core == null || masStore.mas.magnetic.core.functionalDescription.shape ==''" class="text-danger my-2">Select a core first</h5>
 
     <div v-else class="container">
-        <div v-if="isIsolatedApp" class="row">
+        <div v-if="isIsolatedApp || showNumberWindings" class="row">
             <ElementFromList class="border-bottom py-2 px-4 col-12 text-left"
                 :name="'numberWindings'"
                 :disabled="readOnly"

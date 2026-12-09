@@ -418,6 +418,7 @@ export default {
                         :enableSubmenu="enableSubmenu"
                         :enableAdvise="enableAdvise"
                         :isIsolatedApp="isIsolatedApp"
+                        :showNumberWindings="true"
                         :operatingPointIndex="operatingPointIndex"
                         @windingIndexChanged="windingIndex = $event"
                     />
