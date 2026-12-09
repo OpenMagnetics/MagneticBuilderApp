@@ -854,7 +854,7 @@ function applyWindowMenu() {
 // section is selected.
 // ---------------------------------------------------------------------------
 
-const sectionMenu = ref(null); // {sectionName, turnsAlignment, layersOrientation, x, y}
+const sectionMenu = ref(null); // {sectionName, turnsAlignment, layersOrientation, numberLayers, x, y}
 
 function openSectionMenu(event) {
     const target = transformTarget.value;
@@ -879,23 +879,42 @@ function openSectionMenu(event) {
         lateralWound: windowWrapsLateralLeg(target.windingWindow ?? 0),
         currentWindingStyle: target.windingStyle ?? null,
         windingStyle: (windingMeta != null && props.windingStyleOverrides[windingMeta.name]) || '',
+        // Number of layers (ABT #2899): '' = the wind chooses (it laid currentNumberLayers), a whole
+        // number forces the section to it.
+        currentNumberLayers: model.value.layers.filter((layer) => layer.type === 'conduction' && layer.section === target.name).length,
+        numberLayers: target.numberLayers ?? '',
         x: plotBounds != null ? Math.max(0, Math.min(event.clientX - plotBounds.left, plotBounds.width - 220)) : 0,
         y: plotBounds != null ? Math.max(0, event.clientY - plotBounds.top) : 0,
     };
 }
 
+// The number of layers typed in the section menu: null for the wind's own choice (empty), the count when it
+// is a whole number of at least one, undefined when it is neither (Apply stays off).
+function sectionMenuNumberLayers(menu) {
+    if (menu.numberLayers === '' || menu.numberLayers == null) {
+        return null;
+    }
+    const count = Number(menu.numberLayers);
+    return Number.isInteger(count) && count >= 1 ? count : undefined;
+}
+
 function applySectionMenu() {
     const menu = sectionMenu.value;
-    sectionMenu.value = null;
     if (menu == null) {
         return;
     }
+    const numberLayers = sectionMenuNumberLayers(menu);
+    if (numberLayers === undefined) {
+        return;
+    }
+    sectionMenu.value = null;
     emit('setSectionLayout', {
         sectionName: menu.sectionName,
         turnsAlignment: menu.turnsAlignment,
         layersOrientation: menu.layersOrientation,
         windingName: menu.windingName,
         windingStyle: menu.windingStyle === '' ? null : menu.windingStyle,
+        numberLayers,
     });
 }
 
@@ -2650,8 +2669,24 @@ function endTransformDrag() {
                             <option value="windByConsecutiveTurns">turn by turn — split</option>
                         </select>
                     </label>
+                    <label
+                        class="winding-studio-menu-field"
+                        :title="'Empty: the wind chooses the number of layers (' + sectionMenu.currentNumberLayers + ' now). A number forces the section to that many layers; the section grows to hold them, and a count the winding window cannot hold is refused.'"
+                    >
+                        Number of layers
+                        <input
+                            v-model="sectionMenu.numberLayers"
+                            type="number"
+                            min="1"
+                            step="1"
+                            :placeholder="'auto (' + sectionMenu.currentNumberLayers + ')'"
+                            :class="{ 'winding-studio-menu-invalid': sectionMenuNumberLayers(sectionMenu) === undefined }"
+                            :data-cy="dataTestLabel + '-WindingStudio-section-number-layers'"
+                        />
+                    </label>
                     <button
                         type="button"
+                        :disabled="sectionMenuNumberLayers(sectionMenu) === undefined"
                         :data-cy="dataTestLabel + '-WindingStudio-section-apply'"
                         @click="applySectionMenu()"
                     >Apply</button>
@@ -2918,7 +2953,18 @@ function endTransformDrag() {
     justify-content: space-between;
     gap: 0.5rem;
 }
-.winding-studio-menu-field select {
+.winding-studio-menu-field input {
+    width: 5.5rem;
+}
+.winding-studio-menu-field input.winding-studio-menu-invalid {
+    border-color: var(--bs-danger);
+}
+.winding-studio-menu button:disabled {
+    opacity: 0.4;
+    cursor: not-allowed;
+}
+.winding-studio-menu-field select,
+.winding-studio-menu-field input {
     background: rgba(255, 255, 255, 0.1);
     color: inherit;
     border: 1px solid rgba(255, 255, 255, 0.25);

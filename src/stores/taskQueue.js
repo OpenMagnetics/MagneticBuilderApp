@@ -7,6 +7,15 @@ import { useSettingsStore } from './settings'
 import { unitSystem } from '/WebSharedComponents/assets/js/units.js'
 import { useInventoryStore } from './inventory'
 import { requireAdviserExcitations, requireCoreAdviseMode } from '/WebSharedComponents/assets/js/adviserInputs.js'
+import { describeFailure } from '/WebSharedComponents/assets/js/noticeText.js'
+
+// A wind MKF refused, as an Error whose code is MKF's ErrorCode (e.g. COIL_FORCED_LAYERS_DO_NOT_FIT), or null
+// when the reply carries none. The callers decide on error.code, never on the message.
+function windRefusal(result) {
+    const error = new Error(result);
+    error.code = describeFailure(result).code;
+    return error;
+}
 
 // Returns the restricted shape-family whitelist (lowercase) if set in
 // magneticBuilderSettings, or null when no restriction applies. Defensive
@@ -2189,7 +2198,7 @@ export const useTaskQueueStore = defineStore('magneticBuilderTaskQueue', {
 
             if (result.startsWith("Exception")) {
                 setTimeout(() => {this.wound(false, result);}, this.task_standard_response_delay);
-                throw new Error(result);
+                throw windRefusal(result);
             }
             else {
                 let coil = JSON.parse(result);
@@ -2226,7 +2235,7 @@ export const useTaskQueueStore = defineStore('magneticBuilderTaskQueue', {
 
             if (result.startsWith("Exception")) {
                 setTimeout(() => {this.layersAndTurnsRewound(false, result);}, this.task_standard_response_delay);
-                throw new Error(result);
+                throw windRefusal(result);
             }
             const coil = JSON.parse(result);
             setTimeout(() => {this.layersAndTurnsRewound(true, coil);}, this.task_standard_response_delay);

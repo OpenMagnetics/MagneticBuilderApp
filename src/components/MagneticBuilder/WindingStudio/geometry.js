@@ -390,6 +390,8 @@ export function buildSectionViews(coil) {
                 margin: resolveMarginPair(section.margin),
                 layersOrientation: section.layersOrientation ?? null,
                 windingStyle: section.windingStyle ?? null,
+                // The layer count the section is forced to, null when the wind chooses it (ABT #2899).
+                numberLayers: section.numberLayers ?? null,
                 rect: rectFromCenter(section.coordinates[0], section.coordinates[1], section.dimensions[0], section.dimensions[1]),
             };
         })
@@ -554,6 +556,8 @@ function buildToroidalSectionViews(coil, windowRadiusMm) {
                 margin: resolveMarginPair(section.margin),
                 layersOrientation: section.layersOrientation ?? null,
                 windingStyle: section.windingStyle ?? null,
+                // The layer count the section is forced to, null when the wind chooses it (ABT #2899).
+                numberLayers: section.numberLayers ?? null,
                 polar: { rCenter, rBand, thetaCenter, thetaSpan },
                 path: annularSectorPath(rIn, rOut, thetaCenter - thetaSpan / 2, thetaCenter + thetaSpan / 2),
                 // Bounding rect kept for the shared bounds/tooltip machinery.

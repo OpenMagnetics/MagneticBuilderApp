@@ -23,6 +23,11 @@ import { tooltipsMagneticBuilder } from '/WebSharedComponents/assets/js/texts.js
 
 <script>
 
+// MKF's refusals of a forced layer count (ABT #2899): it does not fit even the whole winding window
+// (COIL_FORCED_LAYERS_DO_NOT_FIT, 206), or the drawn section grown to hold it would overlap another
+// (COIL_FORCED_LAYERS_OVERLAP_SECTION, 207).
+const FORCED_LAYERS_REFUSALS = new Set(['COIL_FORCED_LAYERS_DO_NOT_FIT', 'COIL_FORCED_LAYERS_OVERLAP_SECTION']);
+
 // A section margin with new widths, in the form the section already has. The MAS schema takes
 // the array [topOrLeft, bottomOrRight], or a marginInfo object that also states numberLayers and
 // layerThickness. No layer data is invented: an object that has other margin data (an insulation
@@ -787,7 +792,7 @@ export default {
                 this._fieldOverlayInFlight = false;
             }
         },
-        setSectionLayoutFromStudio({ sectionName, turnsAlignment, layersOrientation, windingName = null, windingStyle = null }) {
+        setSectionLayoutFromStudio({ sectionName, turnsAlignment, layersOrientation, windingName = null, windingStyle = null, numberLayers = undefined }) {
             // Winding-studio per-section gear: the SAME dataPerSection knobs the
             // Alignment panel edits per conduction section; they ride the wind
             // call as the per-section _turnsAlignment/_layersOrientation maps.
@@ -802,6 +807,17 @@ export default {
             }
             this.localData.dataPerSection[sectionIndex].turnsAlignment = turnsAlignment;
             this.localData.dataPerSection[sectionIndex].layersOrientation = layersOrientation;
+            // The section's number of layers (ABT #2899): null winds it in the count the wind chooses, a whole
+            // number forces it. It is pending until the wind takes it; MKF refuses a count that does not fit.
+            if (numberLayers !== undefined) {
+                if (numberLayers !== null && (!Number.isInteger(numberLayers) || numberLayers < 1)) {
+                    throw new Error(`Winding Studio: ${JSON.stringify(numberLayers)} is not a number of layers for section '${sectionName}'`);
+                }
+                const section = this.masStore.mas.magnetic.coil.sectionsDescription.find((candidate) => candidate.name === sectionName);
+                if ((section.numberLayers ?? null) !== numberLayers) {
+                    this._pendingNumberLayers = { sectionName, numberLayers };
+                }
+            }
             if (windingName != null) {
                 this.windingStudioStore.setWindingStyleOverride(windingName, windingStyle);
             }
@@ -1011,13 +1027,30 @@ export default {
             // survives turns/wire/proportion/margin edits. The window shape rides
             // along so the pin only ever applies to the geometry it was drawn on.
             const windowShape = effectiveBobbin(this.masStore.mas.magnetic.coil?.bobbin)?.processedDescription?.windingWindows?.[0]?.shape ?? null;
+            // What this gesture changes, to put back if MKF refuses it (ABT #2899).
+            const before = drawn.map((entry) => {
+                const sectionIndex = this.conductiveSections.findIndex((candidate) => candidate.name === entry.sectionName);
+                const datum = sectionIndex >= 0 ? this.localData.dataPerSection[sectionIndex] : null;
+                return {
+                    sectionName: entry.sectionName,
+                    pin: this.windingStudioStore.customSectionRects[entry.sectionName] ?? null,
+                    datum,
+                    margins: datum != null ? [datum.topOrLeftMargin, datum.bottomOrRightMargin] : null,
+                };
+            });
+            // The drawn rectangles ride the re-flow, so MKF keeps a section's forced layer count on its new
+            // rectangle (growing it to hold them) and refuses an edit whose grown section would overlap another
+            // (ABT #2899). A section's stored layer count is a forced one and stays on it; MKF leaves the others
+            // to the re-flow.
+            coil["_customSectionRects"] = Object.fromEntries(drawn.map((entry) => [entry.sectionName, { coordinates: entry.coordinates, dimensions: entry.dimensions }]));
+            const forcedNumberLayers = this.forcedNumberLayers();
+            if (Object.keys(forcedNumberLayers).length > 0) {
+                coil["_numberLayers"] = forcedNumberLayers;
+            }
             drawn.forEach((entry, index) => {
                 const section = sections[index];
                 section.coordinates = entry.coordinates;
                 section.dimensions = entry.dimensions;
-                // Stale layer count from the previous wind would prevent re-packing
-                // into the new rectangle (wind_by_layers honors it when present).
-                section.numberLayers = null;
                 if (entry.margin != null) {
                     section.margin = entry.margin;
                     const sectionIndex = this.conductiveSections.findIndex((candidate) => candidate.name === entry.sectionName);
@@ -1042,6 +1075,23 @@ export default {
             }
             catch (error) {
                 console.error(error);
+                if (FORCED_LAYERS_REFUSALS.has(error?.code)) {
+                    // MKF left the coil as it was; so does the studio: the pins and margins this gesture set go
+                    // back. MKF's reason is in the Engine log already (Winding).
+                    for (const entry of before) {
+                        if (entry.pin != null) {
+                            this.windingStudioStore.setCustomSectionRect(entry.sectionName, entry.pin);
+                        }
+                        else {
+                            this.windingStudioStore.clearCustomSectionRectsForSections([entry.sectionName]);
+                        }
+                        if (entry.datum != null) {
+                            entry.datum.topOrLeftMargin = entry.margins[0];
+                            entry.datum.bottomOrRightMargin = entry.margins[1];
+                        }
+                    }
+                    reportNotice('WARNING', 'Winding Studio', `The edit of '${sectionName}' was undone.`);
+                }
             }
             finally {
                 this.placingWinding = false;
@@ -1349,6 +1399,14 @@ export default {
             }
             inputCoil["_interlayerInsulationThickness"] = this.localData.interlayerThickness;
             inputCoil["_intersectionInsulationThickness"] = this.localData.intersectionThickness;
+            // The wind builds its sections anew, so the counts the sections are forced to ride along (ABT #2899).
+            const forcedNumberLayers = this.forcedNumberLayers();
+            if (Object.keys(forcedNumberLayers).length > 0) {
+                inputCoil["_numberLayers"] = forcedNumberLayers;
+            }
+            // The pending count this wind carries: only its own outcome settles it. A wind that started before
+            // the count was set must not clear it, or the next wind goes out without it.
+            const windPendingNumberLayers = this._pendingNumberLayers;
             
             // Include margins in hash computation to detect margin changes even when sectionsDescription doesn't exist yet.
             // The winding-studio pins (drawn section rects) and the compact switch also
@@ -1441,6 +1499,10 @@ export default {
                             return;
                         }
                         this.reportCoilFit(coil);
+                        // The wound coil carries the counts it was forced to: the pending one it carried is in the design now.
+                        if (this._pendingNumberLayers === windPendingNumberLayers) {
+                            this._pendingNumberLayers = null;
+                        }
 
                         // Preserve the bobbin from the existing coil before assigning the new coil
                         // The wind() function returns a coil without bobbin data
@@ -1465,6 +1527,7 @@ export default {
                     })
                     .catch(error => {
                         console.error(error);
+                        this.dropRefusedForcedLayers(error, windPendingNumberLayers);
                         this.windEnded();
                     });
                 }
@@ -1486,6 +1549,20 @@ export default {
                 this.tryingToSend = false;
             }
 
+        },
+        // A wind that failed did not take the pending layer count, so it is dropped: the section keeps the
+        // count the design has. When MKF refused that count (it does not fit, or the grown section would
+        // overlap another), its reason is in the Engine log already (Winding); this says what was kept
+        // (ABT #2899).
+        dropRefusedForcedLayers(error, pending) {
+            // Only the count this wind carried is dropped; one set while it ran rides the next wind.
+            if (pending == null || this._pendingNumberLayers !== pending) return;
+            this._pendingNumberLayers = null;
+            if (!FORCED_LAYERS_REFUSALS.has(error?.code)) return;
+            this.oldMagneticCoilHash = null;
+            this.oldInputsCoilHash = null;
+            const kept = this.masStore.mas.magnetic.coil.sectionsDescription?.find((candidate) => candidate.name === pending.sectionName)?.numberLayers ?? null;
+            reportNotice('WARNING', 'Winding Studio', `'${pending.sectionName}' keeps ${kept == null ? 'the number of layers the wind chooses' : `${kept} layer${kept === 1 ? '' : 's'}`}.`);
         },
         // Every way a wind ends goes through here: a request made while it ran winds again now.
         windEnded() {
@@ -1553,7 +1630,33 @@ export default {
                 compact: this.windingStudioStore.compactEnabled,
                 windingStyleOverrides: this.windingStudioStore.windingStyleOverrides,
                 realWinding: this.realWindingSetting,
+                numberLayers: this.forcedNumberLayers(),
             }));
+        },
+        // The layer counts the sections are forced to, by section name (ABT #2899). A section's stored
+        // numberLayers is a forced count: MKF writes it only on a section it was forced on, and keeps it
+        // on every later wind. Sections without one are wound in the count the wind chooses. A count the
+        // user just set in the studio is pending until a wind takes it: it reaches the design with the
+        // wound coil, and a refused one never does.
+        forcedNumberLayers() {
+            const forced = {};
+            for (const section of this.masStore.mas.magnetic.coil?.sectionsDescription ?? []) {
+                if (section.type !== 'conduction' || section.numberLayers == null) continue;
+                if (!Number.isInteger(section.numberLayers) || section.numberLayers < 1) {
+                    throw new Error(`Section '${section.name}' states ${JSON.stringify(section.numberLayers)} layers, which is not a number of layers`);
+                }
+                forced[section.name] = section.numberLayers;
+            }
+            const pending = this._pendingNumberLayers;
+            if (pending != null) {
+                if (pending.numberLayers == null) {
+                    delete forced[pending.sectionName];
+                }
+                else {
+                    forced[pending.sectionName] = pending.numberLayers;
+                }
+            }
+            return forced;
         },
         // A coil loaded wound: once the insulation thicknesses MKF reads are in, its stored layout is
         // kept, or wound again if MKF cannot read it. wind() waits for this decision.
