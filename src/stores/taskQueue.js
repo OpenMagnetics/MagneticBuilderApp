@@ -1596,10 +1596,32 @@ export const useTaskQueueStore = defineStore('magneticBuilderTaskQueue', {
             return wire;
         },
 
-        newWireCreated(success = true, dataOrMessage = '') {
+        // windingIndex: the winding the wire was built for, when the caller says. The wire panel can
+        // be switched to another winding while MKF builds a wire, and a listener tied to the
+        // winding on screen must not take a wire built for another one.
+        newWireCreated(success = true, dataOrMessage = '', windingIndex = null) {
         },
 
-        async createNewWire(newWireDataDict, oldWire) {
+        // A wire committed to a winding while the winding-switch block was up: every listener
+        // ignored its newWireCreated, so the coil was not wound again and the design not
+        // re-simulated. Announce it again once the block lifts.
+        announceWireAfterWindingSwitch(wire, windingIndex) {
+            const announce = () => {
+                setTimeout(() => {this.newWireCreated(true, wire, windingIndex);}, this.task_standard_response_delay);
+            };
+            if (!this.windingIndexChangeBlock) {
+                announce();
+                return;
+            }
+            const stop = this.$subscribe(() => {
+                if (!this.windingIndexChangeBlock) {
+                    stop();
+                    announce();
+                }
+            }, { detached: true, flush: 'sync' });
+        },
+
+        async createNewWire(newWireDataDict, oldWire, windingIndex = null) {
             const mkf = await waitForMkf();
             await mkf.ready;
 
@@ -1797,7 +1819,7 @@ export const useTaskQueueStore = defineStore('magneticBuilderTaskQueue', {
                 Object.assign(designWire, wire);
                 wire = designWire;
             }
-            setTimeout(() => {this.newWireCreated(true, wire);}, this.task_standard_response_delay);
+            setTimeout(() => {this.newWireCreated(true, wire, windingIndex);}, this.task_standard_response_delay);
             return wire;
         },
 

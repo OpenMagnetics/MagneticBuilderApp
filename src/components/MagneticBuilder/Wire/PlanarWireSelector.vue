@@ -199,6 +199,13 @@ export default {
                     // Trigger wire data calculation and coil winding
                     this.taskQueueStore.newWireCreated(true, wire);
                 }
+                else if (!wireUnchanged) {
+                    // Edited just before a switch to another winding: the wire is this
+                    // winding's (written above), but the coil must still be wound again with
+                    // it once the switch block lifts (reported in #5).
+                    this.cleanCoil();
+                    this.taskQueueStore.announceWireAfterWindingSwitch(wire, this.windingIndex);
+                }
                 // this.historyStore.addToHistory(this.masStore.mas);
             })
             .catch(error => {

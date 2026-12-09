@@ -18,6 +18,14 @@ import { useTaskQueueStore } from '../../../stores/taskQueue'
 // Warnings and errors go to the host's log when it has one (notices.js).
 import { reportNotice, noticesShownInline } from '/WebSharedComponents/assets/js/notices.js'
 
+// Whether a newly built wire is the one the winding already has (no rewind needed).
+function isSameWire(currentWire, newWire) {
+    return currentWire && typeof currentWire === 'object' && newWire && typeof newWire === 'object' &&
+        currentWire.standardName === newWire.standardName &&
+        currentWire.type === newWire.type &&
+        currentWire.numberConductors === newWire.numberConductors;
+}
+
 export default {
     props: {
         /**
@@ -113,6 +121,7 @@ export default {
         const subscriptions = [];
 
         return {
+            panelUnmounted: false,
             taskQueueStore,
             blockingRebounds,
             wireHash,
@@ -214,15 +223,14 @@ export default {
                         console.error(args[1])
                     }
                 }
-                if (name == "newWireCreated") {
+                // A wire built for another winding (this panel was switched to while it was being
+                // built) is never written here: assignWire commits it to its own winding.
+                if (name == "newWireCreated" && (args[2] == null || args[2] === this.windingIndex)) {
                     if (args[0]) {
                         if (!this.$stateStore.loadingDesign && !this.taskQueueStore.windingIndexChangeBlock) {
                             const newWire = args[1];
                             const currentWire = this.masStore.mas.magnetic.coil.functionalDescription[this.windingIndex].wire;
-                            const wireUnchanged = currentWire && typeof currentWire === 'object' && newWire && typeof newWire === 'object' &&
-                                currentWire.standardName === newWire.standardName &&
-                                currentWire.type === newWire.type &&
-                                currentWire.numberConductors === newWire.numberConductors;
+                            const wireUnchanged = isSameWire(currentWire, newWire);
                             this.masStore.mas.magnetic.coil.functionalDescription[this.windingIndex].wire = newWire;
                             if (!wireUnchanged) {
                                 this.cleanCoil();
@@ -247,6 +255,7 @@ export default {
         }));
     },
     beforeUnmount () {
+        this.panelUnmounted = true;
         if (this.loading) this.taskQueueStore.wireAdviseBusy = false;
         this.subscriptions.forEach((subscription) => {subscription();})
     },
@@ -322,7 +331,65 @@ export default {
         },
         async assignWire() {
             this.errorMessage = "";
-            return await this.taskQueueStore.createNewWire(this.localData, this.masStore.mas.magnetic.coil.functionalDescription[this.windingIndex].wire);
+            const windingIndex = this.windingIndex;
+            const designWire = this.masStore.mas.magnetic.coil.functionalDescription[windingIndex].wire;
+            const designWireBefore = JSON.stringify(designWire);
+            const wire = await this.taskQueueStore.createNewWire(this.localData, designWire, windingIndex);
+            if (wire !== designWire) {
+                this.commitWireIfPanelMissesIt(wire, windingIndex, false);
+            }
+            else if (JSON.stringify(wire) !== designWireBefore) {
+                // The design's own wire object, rebuilt in place by createNewWire.
+                this.commitWireIfPanelMissesIt(wire, windingIndex, true);
+            }
+            // Otherwise the design's wire was kept as it was, and createNewWire announced nothing.
+            return wire;
+        },
+        /**
+         * The design takes a new wire when its delayed newWireCreated reaches this panel's
+         * handler. A switch to another winding unmounts this panel and raises the
+         * winding-switch block, so an edit made just before the switch reached nobody: the
+         * winding kept its old wire (or none, and Continue stayed blocked), and the coil was
+         * not wound again. Reported in #5. When the panel can no longer take it, the wire is
+         * committed here to the winding it was built for, with the same consequences as in
+         * the handler, and announced again once the block lifts so the coil is wound with it.
+         */
+        commitWireIfPanelMissesIt(wire, windingIndex, rebuiltInPlace) {
+            // Registered after the build returned and before its newWireCreated, which is
+            // scheduled task_standard_response_delay later. Detached: it outlives this panel.
+            const stop = this.taskQueueStore.$onAction(({name, args, after}) => {
+                if (name != "newWireCreated" || args[1] !== wire || args[2] !== windingIndex) {
+                    return;
+                }
+                stop();
+                after(() => {
+                    // A design being loaded replaces the coil: the edit is dropped, as in the handler.
+                    if (!args[0] || this.$stateStore.loadingDesign) {
+                        return;
+                    }
+                    // The panel's own handler committed it.
+                    if (!this.panelUnmounted && !this.taskQueueStore.windingIndexChangeBlock) {
+                        return;
+                    }
+                    const winding = this.masStore.mas.magnetic.coil.functionalDescription[windingIndex];
+                    if (winding == null) {
+                        throw new Error(`The wire edited for winding ${windingIndex + 1} cannot be saved: the design has no winding ${windingIndex + 1} any more`);
+                    }
+                    if (rebuiltInPlace) {
+                        // The winding holds this very object already. As on the panel's path
+                        // the coil is not cleared; the listeners that wind it ignored the
+                        // announcement (block up, or the winding not on screen).
+                        this.taskQueueStore.announceWireAfterWindingSwitch(wire, windingIndex);
+                        return;
+                    }
+                    const wireUnchanged = isSameWire(winding.wire, wire);
+                    winding.wire = wire;
+                    if (!wireUnchanged) {
+                        this.cleanCoil();
+                        this.taskQueueStore.announceWireAfterWindingSwitch(wire, windingIndex);
+                    }
+                });
+            }, true);
         },
         getWireTypes() {
             this.taskQueueStore.getAvailableWires().then((wireTypes) => {
