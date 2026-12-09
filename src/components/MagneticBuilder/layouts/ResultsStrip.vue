@@ -34,6 +34,10 @@ export default {
         };
     },
     computed: {
+        /** A design started empty has no operating point, so nothing is simulated (ABT #3511). */
+        noOperatingPoints() {
+            return !(this.masStore.mas?.inputs?.operatingPoints?.length > 0);
+        },
         outputsState() {
             return this.findingsStore.outputsState(this.masStore.$id, this.masStore.mas);
         },
@@ -94,6 +98,9 @@ export default {
             <span class="rstrip-title">{{ cell.title }}</span>
             <b class="rstrip-value" :data-cy="dataTestLabel + '-Bench-Results-' + cell.key + '-value'">{{ cell.shown }}</b>
         </div>
+        <p v-if="noOperatingPoints" class="rstrip-note" role="status" :data-cy="dataTestLabel + '-Bench-Results-no-operating-point'">
+            No numbers yet: the design has no operating point to simulate. Add one in Specify, under operating points.
+        </p>
     </div>
 </template>
 
@@ -107,6 +114,14 @@ export default {
     gap: 1px;
     border-top: 1px solid var(--p-gray-800);
     background: var(--p-gray-800);
+}
+.rstrip-note {
+    flex: 1 0 100%;
+    margin: 0;
+    padding: 0.3rem 0.75rem;
+    font-size: 0.8rem;
+    color: var(--p-warning);
+    background: var(--p-dark);
 }
 .rstrip-cell {
     flex: 1 1 0;

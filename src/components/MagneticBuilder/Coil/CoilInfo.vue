@@ -84,6 +84,9 @@ export default {
         }
     },
     computed: {
+        noOperatingPoints() {
+            return !(this.masStore.mas.inputs?.operatingPoints?.length > 0);
+        },
         simulationErrorShort() {
             return engineMessageFirstSentence(this.simulationError);
         },
@@ -383,6 +386,16 @@ export default {
                 return;
             }
             
+            if (this.noOperatingPoints) {
+                // A design started empty on the bench has no operating point yet; MKF simulates a design at its
+                // operating points, so there is nothing to compute (ABT #3511). The bench's results strip says what to add.
+                useSimulationFindingsStore().clear(this.masStore.$id);
+                this.simulationError = '';
+                this.loading = false;
+                this.dataUptoDate = false;
+                return;
+            }
+
             if (this.refusedCoreMaterial != null) {
                 // MKF refuses this copy of the core material; computing with it only repeats that
                 // refusal. The panel says it must be updated; a new material simulates again.
