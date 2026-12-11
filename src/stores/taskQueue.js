@@ -8,6 +8,7 @@ import { unitSystem } from '/WebSharedComponents/assets/js/units.js'
 import { useInventoryStore } from './inventory'
 import { requireAdviserExcitations, requireCoreAdviseMode } from '/WebSharedComponents/assets/js/adviserInputs.js'
 import { describeFailure } from '/WebSharedComponents/assets/js/noticeText.js'
+import { recordAdviserRun, recordFailureOf, TELEMETRY_ERROR_CODES } from '/WebSharedComponents/assets/js/telemetry.js'
 
 // A wind MKF refused, as an Error whose code is MKF's ErrorCode (e.g. COIL_FORCED_LAYERS_DO_NOT_FIT), or null
 // when the reply carries none. The callers decide on error.code, never on the message.
@@ -1113,6 +1114,11 @@ export const useTaskQueueStore = defineStore('magneticBuilderTaskQueue', {
          * Nothing here touches the design: the caller decides what to adopt.
          */
         async adviseCoreCandidates(inputs, coreAdviserWeights, adviserSettings, count = 1) {
+            // Every run is recorded with its number of candidates, or its failure (ABT #3504).
+            return recordAdviserRun({ source: 'builder/core_adviser', mas: { inputs }, run: () => this.adviseCoreCandidatesInEngine(inputs, coreAdviserWeights, adviserSettings, count), countOf: (data) => data.length });
+        },
+
+        async adviseCoreCandidatesInEngine(inputs, coreAdviserWeights, adviserSettings, count = 1) {
             const mkf = await waitForMkf();
             await mkf.ready;
 
@@ -1982,6 +1988,10 @@ export const useTaskQueueStore = defineStore('magneticBuilderTaskQueue', {
         },
 
         async adviseAllWires(mas) {
+            return recordAdviserRun({ source: 'builder/wire_adviser', mas, run: () => this.adviseAllWiresInEngine(mas), countOf: (coil) => coil.functionalDescription.length });
+        },
+
+        async adviseAllWiresInEngine(mas) {
             const mkf = await waitForMkf();
             await mkf.ready;
 
@@ -2097,6 +2107,10 @@ export const useTaskQueueStore = defineStore('magneticBuilderTaskQueue', {
         },
 
         async simulate(mas, modelsData) {
+            return recordFailureOf({ error_code: TELEMETRY_ERROR_CODES.BUILDER_SIMULATION_FAILED, source: 'builder/simulate', mas, run: () => this.simulateInEngine(mas, modelsData) });
+        },
+
+        async simulateInEngine(mas, modelsData) {
             const mkf = await waitForMkf();
             await mkf.ready;
 
@@ -2197,6 +2211,11 @@ export const useTaskQueueStore = defineStore('magneticBuilderTaskQueue', {
         },
 
         async wind(inputCoil, repetitions, proportionPerWinding, pattern, margins, coreColumns = null, customSectionRects = null, delimitAndCompact = true) {
+            return recordFailureOf({ error_code: TELEMETRY_ERROR_CODES.BUILDER_WIND_FAILED, source: 'builder/wind',
+                                     run: () => this.windInEngine(inputCoil, repetitions, proportionPerWinding, pattern, margins, coreColumns, customSectionRects, delimitAndCompact) });
+        },
+
+        async windInEngine(inputCoil, repetitions, proportionPerWinding, pattern, margins, coreColumns = null, customSectionRects = null, delimitAndCompact = true) {
             const mkf = await waitForMkf();
             await mkf.ready;
 
