@@ -766,14 +766,6 @@ export default {
                 </div>
             <div class="wire-config-grid">
                 <div v-if="!loading" class="wire-config-cell wire-config-cell-wide">
-                    <BasicLabelPinSelector
-                        :readOnly="readOnly"
-                        :masStore="masStore"
-                        :windingIndex="windingIndex"
-                        :dataTestLabel="dataTestLabel + '-LabelPin'"
-                    />
-                </div>
-                <div v-if="!loading" class="wire-config-cell wire-config-cell-wide">
                     <BasicTurnsSelector
                         :readOnly="readOnly"
                         :masStore="masStore"
@@ -990,6 +982,14 @@ export default {
                             @update="wireUpdated"
                         />
                     </div>
+                    <div v-if="!loading" class="wire-config-cell wire-config-cell-wide wire-config-cell-terminals">
+                        <BasicLabelPinSelector
+                            :readOnly="readOnly"
+                            :masStore="masStore"
+                            :windingIndex="windingIndex"
+                            :dataTestLabel="dataTestLabel + '-LabelPin'"
+                        />
+                    </div>
                 </div>
 
                 <WireInfo
@@ -1179,6 +1179,11 @@ export default {
     box-sizing: border-box;
     min-width: 0;
     overflow: hidden;
+}
+
+/* The winding name and terminals sit below the wire fields, set apart from them. */
+.wire-config-cell-terminals {
+    margin-top: 0.75rem;
 }
 
 .wire-config-cell-wide {

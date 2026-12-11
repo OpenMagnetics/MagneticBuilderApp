@@ -1,6 +1,8 @@
 <script setup>
 import { combinedStyle, combinedClass, renameWinding } from '/WebSharedComponents/assets/js/utils.js'
 import { ConnectionType } from '/WebSharedComponents/assets/ts/MAS.ts'
+import Select from 'primevue/select'
+import InputText from 'primevue/inputtext'
 </script>
 
 <script>
@@ -67,6 +69,8 @@ export default {
             lengthError: null,
             // Bumped to re-render the name field with the stored name after a refused rename.
             nameFieldKey: 0,
+            // The terminals table starts collapsed; the header still shows the count and any problem.
+            terminalsOpen: false,
         }
     },
     computed: {
@@ -120,19 +124,20 @@ export default {
         hasBobbinPins() {
             return this.bobbinPinNames.length > 0;
         },
-        fieldStyle() {
-            return combinedStyle([
-                this.$styleStore.magneticBuilder.inputValueBgColor,
-                this.$styleStore.magneticBuilder.inputTextColor,
-                this.$styleStore.magneticBuilder.inputFontSize,
-            ]);
+        // The same style-store entries the other Wire Configuration inputs are given.
+        labelStyle() {
+            const style = this.$styleStore.magneticBuilder;
+            return [style.inputTitleFontSize, style.inputTextColor];
         },
-        fieldClass() {
-            return combinedClass([
-                this.$styleStore.magneticBuilder.inputValueBgColor,
-                this.$styleStore.magneticBuilder.inputTextColor,
-                this.$styleStore.magneticBuilder.inputFontSize,
-            ]);
+        selectStyle() {
+            const style = this.$styleStore.magneticBuilder;
+            return [style.inputFontSize, style.inputValueBgColor, style.inputTextColor];
+        },
+        endSelectOptions() {
+            return [{ label: '\u2014', value: '' }, ...this.endOptions.map((end) => ({ label: this.endLabel(end), value: end }))];
+        },
+        typeSelectOptions() {
+            return [{ label: '\u2014', value: '' }, ...this.connectionTypeOptions.map((type) => ({ label: this.connectionTypeLabel(type), value: type }))];
         },
     },
     watch: {
@@ -154,7 +159,7 @@ export default {
             if (connection.pinName != null && connection.pinName !== '' && !options.includes(connection.pinName)) {
                 options.push(connection.pinName);
             }
-            return options;
+            return [{ label: '\u2014', value: '' }, ...options.map((pin) => ({ label: pin, value: pin }))];
         },
         // Committed when the field is left (or Enter), so an intermediate empty name while typing is never applied.
         commitName(event) {
@@ -240,159 +245,159 @@ export default {
 
 <template>
     <div class="labelpin-wrapper">
-        <div class="labelpin-name-row">
-            <label class="labelpin-name-label">Label</label>
-            <input
+        <div class="lp-row">
+            <label class="lp-label" :style="labelStyle">Name</label>
+            <InputText
                 :key="nameFieldKey"
-                type="text"
-                class="labelpin-field labelpin-name-input"
-                :style="fieldStyle"
-                :class="fieldClass"
+                class="lp-value lp-text"
                 :disabled="readOnly"
-                :value="winding.name"
+                :model-value="winding.name"
                 :data-cy="dataTestLabel + '-WindingName'"
                 v-tooltip="'Name of this winding. Sections, layers, turns and terminals refer to the winding by this name, so it must be unique.'"
                 @change="commitName($event)"
-            >
+            />
         </div>
         <div v-if="renameError" class="labelpin-problem" :data-cy="dataTestLabel + '-RenameError'">{{ renameError }}</div>
 
-        <div class="labelpin-pins">
-            <div class="labelpin-pins-header">
-                <span>Terminals <span class="labelpin-count">{{ connections.length }}</span></span>
-                <div v-if="!readOnly" class="labelpin-actions">
+        <div class="lp-row">
+            <button
+                type="button"
+                class="lp-label lp-toggle"
+                :style="labelStyle"
+                :aria-expanded="terminalsOpen"
+                :data-cy="dataTestLabel + '-ToggleTerminals'"
+                @click="terminalsOpen = !terminalsOpen"
+            >
+                <span class="lp-chevron">{{ terminalsOpen ? '\u25BE' : '\u25B8' }}</span>Terminals
+                <span class="lp-count">{{ connections.length }}</span>
+                <span
+                    v-if="!terminalsOpen && connectionProblems.length > 0"
+                    class="labelpin-problem-flag"
+                    :data-cy="dataTestLabel + '-ProblemFlag'"
+                    v-tooltip="connectionProblems.join(' ')"
+                >!</span>
+            </button>
+            <div v-if="terminalsOpen && !readOnly" class="lp-value lp-actions">
+                <button
+                    v-if="!hasConnections"
+                    type="button"
+                    class="labelpin-add"
+                    :data-cy="dataTestLabel + '-AddTerminals'"
+                    v-tooltip="'Add the start and finish terminals of this winding'"
+                    @click="addTerminals"
+                >+ Add terminals</button>
+                <template v-else>
                     <button
-                        v-if="!hasConnections"
                         type="button"
                         class="labelpin-add"
-                        :data-cy="dataTestLabel + '-AddTerminals'"
-                        v-tooltip="'Add the start and finish terminals of this winding'"
-                        @click="addTerminals"
-                    >
-                        <i class="fa-solid fa-plus"></i><span>Add terminals</span>
-                    </button>
-                    <template v-else>
-                        <button
-                            type="button"
-                            class="labelpin-add"
-                            :disabled="hasEmptyTap"
-                            :data-cy="dataTestLabel + '-AddTap'"
-                            v-tooltip="hasEmptyTap ? 'Fill in the empty tap first' : 'Add a tap terminal (e.g. a center tap)'"
-                            @click="addTap"
-                        >
-                            <i class="fa-solid fa-plus"></i><span>Add tap</span>
-                        </button>
-                        <button
-                            type="button"
-                            class="labelpin-add"
-                            :data-cy="dataTestLabel + '-ClearTerminals'"
-                            v-tooltip="'Remove all terminals of this winding'"
-                            @click="clearTerminals"
-                        >
-                            <span>Clear</span>
-                        </button>
-                    </template>
-                </div>
+                        :disabled="hasEmptyTap"
+                        :data-cy="dataTestLabel + '-AddTap'"
+                        v-tooltip="hasEmptyTap ? 'Fill in the empty tap first' : 'Add a tap terminal (e.g. a center tap)'"
+                        @click="addTap"
+                    >+ Add tap</button>
+                    <button
+                        type="button"
+                        class="labelpin-add"
+                        :data-cy="dataTestLabel + '-ClearTerminals'"
+                        v-tooltip="'Remove all terminals of this winding'"
+                        @click="clearTerminals"
+                    >Clear</button>
+                </template>
             </div>
+        </div>
 
-            <div v-if="!hasConnections" class="labelpin-empty" :data-cy="dataTestLabel + '-NoTerminals'">No terminals stated for this winding.</div>
+        <template v-if="terminalsOpen">
+            <div v-if="!hasConnections" class="labelpin-empty" :style="[$styleStore.magneticBuilder.inputTextColor]" :data-cy="dataTestLabel + '-NoTerminals'">No terminals stated for this winding.</div>
 
-            <div v-else class="labelpin-table">
-                <div class="labelpin-row labelpin-row-head">
+            <div v-else class="lp-table">
+                <div class="lp-grid lp-grid-head" :style="[$styleStore.magneticBuilder.inputTextColor]">
                     <span>End</span>
                     <span>Pin</span>
                     <span>Type</span>
-                    <span>Length (mm)</span>
-                    <span class="labelpin-col-action"></span>
+                    <span v-tooltip="'Lead length, in mm'">Len. (mm)</span>
+                    <span></span>
                 </div>
-
                 <div
                     v-for="(connection, index) in connections"
                     :key="index"
-                    class="labelpin-row"
+                    class="lp-grid"
                     :data-cy="dataTestLabel + '-Connection-' + index"
                 >
-                    <select
-                        class="labelpin-field"
-                        :style="fieldStyle"
-                        :class="fieldClass"
+                    <Select
+                        class="lp-select"
+                        :style="selectStyle"
+                        :placeholder="'\u2014'"
+                        :options="endSelectOptions"
+                        option-label="label"
+                        option-value="value"
                         :disabled="readOnly"
-                        :value="connection.end ?? ''"
+                        :model-value="connection.end ?? ''"
                         :data-cy="dataTestLabel + '-Connection-' + index + '-End'"
                         v-tooltip="'Which end of the winding this terminal takes: start (first turn wound), finish (last turn) or a tap'"
-                        @change="updateConnection(index, 'end', $event.target.value)"
-                    >
-                        <option value="">not stated</option>
-                        <option v-for="opt in endOptions" :key="opt" :value="opt">{{ endLabel(opt) }}</option>
-                    </select>
-                    <select
+                        @update:model-value="updateConnection(index, 'end', $event)"
+                    />
+                    <Select
                         v-if="hasBobbinPins"
-                        class="labelpin-field"
-                        :style="fieldStyle"
-                        :class="fieldClass"
+                        class="lp-select"
+                        :style="selectStyle"
+                        :placeholder="'\u2014'"
+                        :options="pinOptionsFor(connection)"
+                        option-label="label"
+                        option-value="value"
                         :disabled="readOnly"
-                        :value="connection.pinName ?? ''"
+                        :model-value="connection.pinName ?? ''"
                         :data-cy="dataTestLabel + '-Connection-' + index + '-Pin'"
                         v-tooltip="'Bobbin pin this terminal goes to'"
-                        @change="updateConnection(index, 'pinName', $event.target.value)"
-                    >
-                        <option value="">not stated</option>
-                        <option v-for="opt in pinOptionsFor(connection)" :key="opt" :value="opt">{{ opt }}</option>
-                    </select>
-                    <input
+                        @update:model-value="updateConnection(index, 'pinName', $event)"
+                    />
+                    <InputText
                         v-else
-                        type="text"
-                        class="labelpin-field"
-                        :style="fieldStyle"
-                        :class="fieldClass"
+                        class="lp-text"
                         :disabled="readOnly"
-                        :value="connection.pinName ?? ''"
-                        placeholder="not stated"
+                        :model-value="connection.pinName ?? ''"
+                        :placeholder="'\u2014'"
                         :data-cy="dataTestLabel + '-Connection-' + index + '-Pin'"
                         v-tooltip="'Name of the pin this terminal goes to (the bobbin lists no pins)'"
                         @change="updateConnection(index, 'pinName', $event.target.value.trim())"
-                    >
-                    <select
-                        class="labelpin-field"
-                        :style="fieldStyle"
-                        :class="fieldClass"
+                    />
+                    <Select
+                        class="lp-select"
+                        :style="selectStyle"
+                        :placeholder="'\u2014'"
+                        :options="typeSelectOptions"
+                        option-label="label"
+                        option-value="value"
                         :disabled="readOnly"
-                        :value="connection.type ?? ''"
+                        :model-value="connection.type ?? ''"
                         :data-cy="dataTestLabel + '-Connection-' + index + '-Type'"
                         v-tooltip="'Terminal type'"
-                        @change="updateConnection(index, 'type', $event.target.value)"
-                    >
-                        <option value="">not stated</option>
-                        <option v-for="opt in connectionTypeOptions" :key="opt" :value="opt">{{ connectionTypeLabel(opt) }}</option>
-                    </select>
-                    <input
-                        type="number"
-                        min="0"
-                        step="any"
-                        class="labelpin-field"
-                        :style="fieldStyle"
-                        :class="fieldClass"
+                        @update:model-value="updateConnection(index, 'type', $event)"
+                    />
+                    <InputText
+                        class="lp-text"
+                        inputmode="decimal"
                         :disabled="readOnly"
-                        :value="leadLengthMm(connection)"
-                        placeholder="not stated"
+                        :model-value="String(leadLengthMm(connection))"
+                        :placeholder="'\u2014'"
                         :data-cy="dataTestLabel + '-Connection-' + index + '-Length'"
                         v-tooltip="'Lead length from the last turn to the terminal, in mm. Leave blank if not known.'"
-                        @change="updateLength(index, $event.target.value)"
-                    >
+                        @change="updateLength(index, $event.target.value.trim())"
+                    />
                     <button
                         v-if="!readOnly"
                         type="button"
-                        class="labelpin-remove labelpin-col-action"
+                        class="labelpin-remove"
                         :disabled="connections.length <= 2"
                         :data-cy="dataTestLabel + '-Connection-' + index + '-Remove'"
                         v-tooltip="connections.length <= 2 ? 'A winding with terminals needs at least two; use Clear to remove them all' : 'Remove this terminal'"
                         @click="removeConnection(index)"
                     >&times;</button>
+                    <span v-else></span>
                 </div>
             </div>
             <div v-for="problem in connectionProblems" :key="problem" class="labelpin-problem" :data-cy="dataTestLabel + '-ConnectionProblem'">{{ problem }}</div>
             <div v-if="lengthError" class="labelpin-problem" :data-cy="dataTestLabel + '-LengthError'">{{ lengthError }}</div>
-        </div>
+        </template>
     </div>
 </template>
 
@@ -400,156 +405,162 @@ export default {
 .labelpin-wrapper {
     display: flex;
     flex-direction: column;
-    gap: 0.5rem;
+    gap: 0.25rem;
 }
 
-.labelpin-name-row {
+/* Label left, value right: the row layout of ElementFromList / Text / Dimension. */
+.lp-row {
     display: flex;
     align-items: center;
-    gap: 0.5rem;
-    margin-bottom: 0.1rem;
+    gap: 0.25rem;
+    flex-wrap: nowrap;
+    width: 100%;
+    min-width: 0;
 }
 
-.labelpin-name-label {
-    font-size: 0.78rem;
-    font-weight: 600;
-    color: var(--p-primary);
+/* Dimension's label and value boxes, so Name lines up with No. Turns above it. */
+.lp-label {
+    overflow: hidden;
     white-space: nowrap;
+    text-overflow: ellipsis;
+    flex: 0 1 9rem;
+    max-width: 55%;
+    min-width: 0;
+    padding: 0;
     margin: 0;
+    text-align: left;
+    background: transparent;
 }
 
-.labelpin-name-input {
-    flex: 1 1 auto;
+.lp-value {
+    flex: 1 1 8rem;
+    min-width: 0;
 }
 
-.labelpin-pins {
-    border: 1px solid rgba(var(--p-primary-rgb), 0.18);
-    border-radius: 8px;
-    padding: 0.45rem 0.55rem 0.55rem;
-    background: rgba(0, 0, 0, 0.18);
-}
-
-.labelpin-pins-header {
+.lp-toggle {
     display: flex;
     align-items: center;
-    justify-content: space-between;
-    font-size: 0.78rem;
-    font-weight: 600;
-    letter-spacing: 0.02em;
-    color: var(--p-primary);
-    margin-bottom: 0.45rem;
+    gap: 0.35rem;
+    border: none;
+    cursor: pointer;
 }
 
-.labelpin-count {
-    font-weight: 600;
-    color: rgba(255, 255, 255, 0.4);
-    margin-left: 0.25rem;
+.lp-chevron {
+    width: 0.9rem;
+    display: inline-block;
+}
+
+.lp-count {
+    opacity: 0.6;
+}
+
+.lp-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 0.35rem;
+}
+
+.lp-table {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+    margin-top: 0.15rem;
+}
+
+.lp-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 0.95fr) minmax(0, 0.6fr) minmax(0, 1.45fr) minmax(0, 0.75fr) 1.75rem;
+    gap: 0.25rem;
+    align-items: center;
+}
+
+.lp-grid-head {
+    font-size: 0.75rem;
+    opacity: 0.6;
+}
+
+.lp-grid-head > span {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+/* Sizes of ElementFromList's select. */
+.lp-select {
+    height: 1.75rem;
+    line-height: 1.25rem;
+    font-size: 0.875rem;
+    min-width: 0;
+    width: 100%;
+}
+
+.lp-select :deep(.p-select-label) {
+    padding: 0.25rem 0.5rem;
+    line-height: 1.25rem;
+    font-size: 0.875rem;
+    height: 1.75rem;
+    display: flex;
+    align-items: center;
+}
+
+.lp-select :deep(.p-select-dropdown) {
+    width: 1.5rem;
+}
+
+.lp-text {
+    height: 1.75rem;
+    font-size: 0.875rem;
+    padding: 0.25rem 0.5rem;
+    min-width: 0;
+    width: 100%;
 }
 
 .labelpin-add {
     display: inline-flex;
     align-items: center;
-    gap: 0.3rem;
-    padding: 0.2rem 0.55rem;
-    border-radius: 999px;
-    font-size: 0.72rem;
-    font-weight: 600;
-    cursor: pointer;
-    border: 1px solid rgba(var(--p-primary-rgb), 0.55);
-    background: rgba(var(--p-primary-rgb), 0.18);
+    border: 1px solid rgba(var(--p-primary-rgb), 0.5);
+    background: transparent;
     color: var(--p-primary);
-    transition: filter 0.15s, background 0.15s, opacity 0.15s;
-}
-
-.labelpin-add:not(:disabled):hover {
-    filter: brightness(1.15);
+    font-size: 0.8rem;
+    font-weight: 600;
+    border-radius: 999px;
+    padding: 0.1rem 0.6rem;
+    cursor: pointer;
 }
 
 .labelpin-add:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+}
+
+.labelpin-remove {
+    width: 1.75rem;
+    height: 1.75rem;
+    border-radius: 6px;
+    border: 1px solid rgba(var(--p-warning-rgb), 0.6);
+    background: transparent;
+    color: rgb(var(--p-warning-rgb));
+    cursor: pointer;
+    line-height: 1;
+}
+
+.labelpin-remove:disabled {
     opacity: 0.35;
     cursor: not-allowed;
 }
 
-.labelpin-table {
-    display: flex;
-    flex-direction: column;
-    gap: 0.3rem;
-}
-
-.labelpin-row {
-    display: grid;
-    grid-template-columns: minmax(0, 0.9fr) minmax(0, 1fr) minmax(0, 1.1fr) minmax(0, 0.9fr) 1.6rem;
-    gap: 0.4rem;
-    align-items: center;
-}
-
-.labelpin-row-head {
-    font-size: 0.72rem;
-    font-weight: 600;
-    letter-spacing: 0.02em;
-    color: rgba(255, 255, 255, 0.45);
-    padding: 0 0.1rem;
-}
-
-.labelpin-field {
-    width: 100%;
-    min-width: 0;
-    border-radius: 6px;
-    padding: 0.2rem 0.45rem;
-    border: 1px solid rgba(255, 255, 255, 0.14);
-    height: 1.85rem;
-}
-
-select.labelpin-field {
-    cursor: pointer;
-}
-
-.labelpin-field:disabled {
-    opacity: 0.55;
-    cursor: not-allowed;
-}
-
-.labelpin-col-action {
-    justify-self: center;
-}
-
-.labelpin-remove {
-    width: 1.6rem;
-    height: 1.6rem;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    border-radius: 6px;
-    font-size: 1.05rem;
-    line-height: 1;
-    cursor: pointer;
-    border: 1px solid rgba(var(--p-danger-rgb), 0.5);
-    background: rgba(var(--p-danger-rgb), 0.15);
-    color: var(--p-danger);
-    transition: filter 0.15s, opacity 0.15s;
-}
-
-.labelpin-remove:not(:disabled):hover {
-    filter: brightness(1.15);
-}
-
-.labelpin-remove:disabled {
-    opacity: 0.3;
-    cursor: not-allowed;
-}
-
-.labelpin-actions {
-    display: flex;
-    gap: 0.35rem;
-}
-
 .labelpin-empty {
-    font-size: 0.78rem;
+    font-size: 0.85rem;
     opacity: 0.7;
 }
 
+.labelpin-problem-flag {
+    color: var(--p-red-400);
+    font-weight: 700;
+}
+
 .labelpin-problem {
-    font-size: 0.75rem;
+    font-size: 0.85rem;
     color: var(--p-red-400);
 }
 </style>
