@@ -1044,6 +1044,11 @@ export default {
 .bench-drawing:last-child {
     border-right: 0;
 }
+/* The drawing is sized to this panel; the visualizer's own cap of half the screen's height is lower, and the
+   drawing, centred in it, lost its top behind the bar above. */
+.bench-drawing :deep(.scaling-svg-container) {
+    max-height: none;
+}
 
 .bench-dock {
     flex: none;
