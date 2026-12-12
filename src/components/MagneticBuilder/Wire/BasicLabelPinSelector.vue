@@ -27,6 +27,7 @@ const CONNECTION_TYPE_LABELS = {
     tht: 'THT pin',
     pcbPad: 'PCB pad',
     chassis: 'Chassis',
+    junction: 'Junction',
 };
 
 // The fields a connection actually states, sorted. A wind passes the coil through MKF, which writes
