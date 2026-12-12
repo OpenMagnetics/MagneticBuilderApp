@@ -226,7 +226,7 @@ export default {
         else {
             this.showStoredResult();
         }
-        this.taskQueueStore.checkAndFixMas(this.masStore.mas);
+        this.taskQueueStore.checkAndFixStoredMas(this.masStore);
     },
     beforeUnmount () {
         if (this._simTimer) clearTimeout(this._simTimer);

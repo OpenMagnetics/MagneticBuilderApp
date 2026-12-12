@@ -24,6 +24,7 @@ import { shapeFamilyLabel } from '../Core/CoreShapeSelector.vue'
 import { firstGraphOfDomains } from '../Graphs/graphRegistry.js'
 import { useTaskQueueStore } from '../../../stores/taskQueue'
 import { useMagneticBuilderSettingsStore } from '../../../stores/magneticBuilderSettings'
+import { usePendingWindsStore } from '../../../stores/pendingWinds'
 
 /**
  * The Build bench (design-flow redesign, approved by Alf on 2026-11-30): the magnetic's structure on
@@ -83,6 +84,8 @@ export default {
             // Folded when every part is set, open on the first missing part otherwise (P7); a fold the user
             // chooses holds until the design goes from complete to incomplete or back.
             structureFolded: false,
+            // The completeness the fold last followed; undefined until it has followed one.
+            followedComplete: undefined,
             focusMode,
             sheetFolded: true,
             viewOpen: false,
@@ -133,6 +136,10 @@ export default {
         /** Every part set and the core of the chosen kind. */
         complete() {
             return this.chosenKind == null && this.structure.every((node) => node.set);
+        },
+        /** Whether every part is set, or null while a wind is on its way: the coil is neither then. */
+        settledComplete() {
+            return usePendingWindsStore().isPending(this.masStore.$id) ? null : this.complete;
         },
         firstMissing() {
             return this.structure.find((node) => !node.set) ?? null;
@@ -190,15 +197,21 @@ export default {
                 if (families !== undefined) this.taskQueueStore.kindShapeFamiliesSet(families);
             },
         },
-        complete: {
+        settledComplete: {
             immediate: true,
-            handler(complete, before) {
+            handler(settled, previous) {
                 // On arrival the fold follows at once; later only a completeness that holds (a re-wind
-                // passes through "not wound" for a moment, and must not move the user's part).
+                // passes through "not wound", for as long as the engine takes, and must not move the
+                // user's part) and differs from the one the fold already followed.
                 if (this.completeTimer) clearTimeout(this.completeTimer);
+                this.completeTimer = null;
+                const before = this.followedComplete;
+                const complete = previous === undefined ? this.complete : settled;
+                if (complete === null || complete === before) return;
                 const apply = () => {
                     this.completeTimer = null;
                     if (complete !== this.complete) return;
+                    this.followedComplete = complete;
                     const wasFolded = this.structureFolded;
                     this.structureFolded = complete;
                     if (!complete && (before === undefined || wasFolded) && this.firstMissing != null) {

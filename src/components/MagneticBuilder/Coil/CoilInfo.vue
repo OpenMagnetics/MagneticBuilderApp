@@ -6,6 +6,7 @@ import { tooltipsMagneticBuilder } from '/WebSharedComponents/assets/js/texts.js
 import { useTaskQueueStore } from '../../../stores/taskQueue'
 import { useModelSettingsStore } from '../../../stores/modelSettings'
 import { useSimulationFindingsStore, designSignature } from '../../../stores/simulationFindings'
+import { usePendingWindsStore } from '../../../stores/pendingWinds'
 import { useRefusedCoreMaterialStore } from '../../../stores/refusedCoreMaterial'
 import * as Defaults from '/WebSharedComponents/assets/js/defaults.js'
 </script>
@@ -79,6 +80,7 @@ export default {
             subscriptions,
             _simTimer: null,
             _waitTimer: null,
+            _simulateOnceWound: false,
             // On a held core: the core losses just before the hold (W), from the engine's core-loss calculation.
             lossesBeforeHold: null,
         }
@@ -122,6 +124,9 @@ export default {
         // computed with it until it is updated (Alf, 2026-10-27).
         refusedCoreMaterial() {
             return useRefusedCoreMaterialStore().of(this.masStore.$id, this.masStore.mas.magnetic.core?.functionalDescription?.material);
+        },
+        windPending() {
+            return usePendingWindsStore().isPending(this.masStore.$id);
         },
         hasCalculableData() {
             return this.masStore.mas.magnetic.coil?.turnsDescription != null;
@@ -174,6 +179,11 @@ export default {
         },
     },
     watch: {
+        windPending(pending) {
+            if (!pending && this._simulateOnceWound) {
+                this.simulateOnceWound();
+            }
+        },
         simulationError(message) {
             reportNotice('ERROR', 'Coil info', message);
         },
@@ -258,7 +268,7 @@ export default {
             after(() => {
                 if (name == "resimulate") {
                     this.loading = true;
-                    this.simulate();
+                    this.simulateOnceWound();
                 }
             });
         }))
@@ -293,6 +303,13 @@ export default {
                     this._waitTimer = null;
                     this.waitForModelSettingsAndSimulate();
                 }, 100);
+            }
+        },
+        // A simulation asked for by hand answers for the coil the pending winds leave (ABT #3499).
+        simulateOnceWound() {
+            this._simulateOnceWound = this.windPending;
+            if (!this._simulateOnceWound) {
+                this.simulate();
             }
         },
         tryToSimulate() {

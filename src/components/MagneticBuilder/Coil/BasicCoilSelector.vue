@@ -17,6 +17,7 @@ import { useTaskQueueStore } from '../../../stores/taskQueue'
 import { useMagneticBuilderSettingsStore } from '../../../stores/magneticBuilderSettings'
 import { useWindingStudioStore } from '../../../stores/windingStudio'
 import { useStoredCoilLayoutStore } from '../../../stores/storedCoilLayout'
+import { reportPendingWinds } from '../../../stores/pendingWinds'
 
 import { tooltipsMagneticBuilder } from '/WebSharedComponents/assets/js/texts.js'
 </script>
@@ -350,6 +351,8 @@ export default {
         },
     },
     created () {
+        // A new core's bobbin on its way asks for a wind when it arrives, so it counts as one.
+        reportPendingWinds(this.masStore.$id, () => this.tryingToSend || this.taskQueueStore.bobbinRegenerationPending);
         // Read the panel's knobs back from the coil BEFORE the inputs are created. Done in
         // mounted(), the inputs first showed the defaults and then saw the real values
         // arrive as a change: each reported it as an update (asking for a wind), and the
@@ -498,7 +501,14 @@ export default {
         }))
     },
     beforeUnmount () {
-        if (this._windTimer) clearTimeout(this._windTimer);
+        if (this._windTimer) {
+            // This wind was only scheduled: it will not run.
+            clearTimeout(this._windTimer);
+            this._windTimer = null;
+            this.tryingToSend = false;
+        }
+        // Only this panel answers the new bobbin with a wind; the next one winds as it mounts.
+        this.taskQueueStore.bobbinRegenerationPending = false;
         if (this._reboundsTimer) clearTimeout(this._reboundsTimer);
         if (this._loadingTimer) clearTimeout(this._loadingTimer);
         this.subscriptions.forEach((subscription) => {subscription();})

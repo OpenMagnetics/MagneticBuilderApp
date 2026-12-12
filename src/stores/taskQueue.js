@@ -327,6 +327,32 @@ export const useTaskQueueStore = defineStore('magneticBuilderTaskQueue', {
             });
         },
 
+        // checkAndFixMas for the design a store holds, whose answer goes back into that store. The answer is
+        // announced only while the store still holds the design it was asked for: one edited meanwhile (an
+        // Undo, a turns change, a wind that landed) is checked again instead, or the answer would put the
+        // earlier design back over the edit (ABT #3499).
+        async checkAndFixStoredMas(masStore) {
+            const asked = JSON.stringify(masStore.mas);
+            const isOutdated = () => JSON.stringify(masStore.mas) !== asked;
+            let success = true;
+            let answer;
+            try {
+                answer = await checkAndFixMas(masStore.mas, this);
+            }
+            catch (error) {
+                success = false;
+                answer = error;
+            }
+            setTimeout(() => {
+                if (isOutdated()) {
+                    this.checkAndFixStoredMas(masStore);
+                }
+                else {
+                    this.masCheckedAndFixed(success, answer);
+                }
+            }, this.task_standard_response_delay);
+        },
+
         masAutocompleted(success = true, dataOrMessage = '') {
         },
 

@@ -4,6 +4,7 @@ import Dimension from '/WebSharedComponents/DataInput/Dimension.vue'
 import DimensionReadOnly from '/WebSharedComponents/DataInput/DimensionReadOnly.vue'
 import ListOfCharacters from '/WebSharedComponents/DataInput/ListOfCharacters.vue'
 import CoilInfo from './CoilInfo.vue'
+import { reportPendingWinds } from '../../../stores/pendingWinds'
 import BasicCoilFillingFactors from './BasicCoilFillingFactors.vue'
 import PlanarInsulationSelector from './PlanarInsulationSelector.vue'
 import ElementFromList from '/WebSharedComponents/DataInput/ElementFromList.vue'
@@ -117,6 +118,9 @@ export default {
     },
     watch: {
     },
+    created () {
+        reportPendingWinds(this.masStore.$id, () => this.tryingToSend);
+    },
     mounted () {
         // The loader turns the loading state on and leaves it to the coil panel to end
         // it. Only the wound panel did: after a planar design was loaded it stayed on
@@ -189,7 +193,12 @@ export default {
         this.getCoilAlignments();
     },
     beforeUnmount () {
-        if (this._windTimer) clearTimeout(this._windTimer);
+        if (this._windTimer) {
+            // This wind was only scheduled: it will not run.
+            clearTimeout(this._windTimer);
+            this._windTimer = null;
+            this.tryingToSend = false;
+        }
         if (this._loadingTimer) clearTimeout(this._loadingTimer);
         this.subscriptions.forEach((subscription) => {subscription();})
     },
