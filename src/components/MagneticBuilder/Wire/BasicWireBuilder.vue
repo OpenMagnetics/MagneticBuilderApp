@@ -1,5 +1,5 @@
 <script setup>
-import { toTitleCase, deepCopy } from '/WebSharedComponents/assets/js/utils.js'
+import { deepCopy } from '/WebSharedComponents/assets/js/utils.js'
 import { isolationSideOrdered } from '/WebSharedComponents/assets/js/defaults.js'
 import PlanarWireSelector from './PlanarWireSelector.vue'
 import BasicWireSelector from './BasicWireSelector.vue'
@@ -217,7 +217,7 @@ export default {
                         // it: with no `wire` field it never loaded the Type options, so
                         // an added winding showed "No available options".
                         newElementsCoil.push({
-                            name: toTitleCase(isolationSideOrdered[i]),
+                            name: `Winding ${i + 1}`,
                             numberTurns: 1,
                             numberParallels: 1,
                             isolationSide: isolationSideOrdered[i].toLowerCase(),
