@@ -25,6 +25,11 @@ export default {
         data: {
             type: Object,
             required: true,
+        },
+        // Keyed as data.clearancePerWinding: the winding's index.
+        windingNames: {
+            type: Array,
+            required: true,
         }
     },
     data() {
@@ -154,7 +159,7 @@ export default {
                     <div v-for="(value, key) in data.clearancePerWinding" :key="key" class="planar-insulation-cell">
                         <Dimension
                             :name="key"
-                            :replaceTitle="`Winding ${Number(key) + 1}`"
+                            :replaceTitle="windingNames[Number(key)] || `Winding ${Number(key) + 1}`"
                             :unit="'m'"
                             :defaultZeroUnit="0.001"
                             :dataTestLabel="dataTestLabel + `-ClearancePerWinding-${key}`"

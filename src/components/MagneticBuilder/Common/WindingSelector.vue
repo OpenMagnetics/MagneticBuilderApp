@@ -50,8 +50,9 @@ export default {
         this.subscriptions.forEach((unsubscribe) => unsubscribe());
     },
     methods: {
-        getWindingLabel(key) {
-            return 'Winding ' + key;
+        // The winding's own name, as everywhere else (ABT #3580); a number only when it has none.
+        getWindingLabel(windingIndex) {
+            return this.coil.functionalDescription[windingIndex].name || `Winding ${windingIndex + 1}`;
         },
         windingIndexChanged(windingIndex) {
             this.$emit("windingIndexChanged", windingIndex);
@@ -84,7 +85,7 @@ export default {
                 }]"
                 :ref="'select-winding-' + (key + 1)"
                 @click="windingIndexChanged(key)">
-                {{ getWindingLabel(key + 1) }}
+                {{ getWindingLabel(key) }}
             </button>
         </div>
     </div>

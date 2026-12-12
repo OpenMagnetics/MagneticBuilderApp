@@ -670,6 +670,7 @@ export default {
             :loading="loading"
             :readOnly="readOnly"
             :data="localData"
+            :windingNames="masStore.mas.magnetic.coil.functionalDescription.map((winding) => winding.name)"
             @update="insulationUpdated"
             @closeInsulation="swapShowInsulationOptions(false)"
         />
