@@ -1022,6 +1022,9 @@ export const useTaskQueueStore = defineStore('magneticBuilderTaskQueue', {
         },
 
         bobbinFromCoreShapeGenerated(success = true, dataOrMessage = '') {
+            // Lowered here and not by the coil panel: a core picked before its wires has no coil panel open yet,
+            // and the flag stayed up, so a wind counted as pending for good (ABT #2998).
+            this.bobbinRegenerationPending = false;
         },
 
         async generateBobbinFromCoreShape(core, wiringTechnology) {
@@ -1048,6 +1051,9 @@ export const useTaskQueueStore = defineStore('magneticBuilderTaskQueue', {
         },
 
         bobbinDifferentThicknessesGenerated(success = true, dataOrMessage = '') {
+            // Lowered here and not by the coil panel: a core picked before its wires has no coil panel open yet,
+            // and the flag stayed up, so a wind counted as pending for good (ABT #2998).
+            this.bobbinRegenerationPending = false;
         },
 
         async plotMagneticField(magnetic, operatingPoint) {

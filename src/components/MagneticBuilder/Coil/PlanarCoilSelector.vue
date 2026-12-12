@@ -4,7 +4,7 @@ import Dimension from '/WebSharedComponents/DataInput/Dimension.vue'
 import DimensionReadOnly from '/WebSharedComponents/DataInput/DimensionReadOnly.vue'
 import ListOfCharacters from '/WebSharedComponents/DataInput/ListOfCharacters.vue'
 import CoilInfo from './CoilInfo.vue'
-import { reportPendingWinds } from '../../../stores/pendingWinds'
+import { reportPendingWinds, usePendingWindsStore } from '../../../stores/pendingWinds'
 import BasicCoilFillingFactors from './BasicCoilFillingFactors.vue'
 import PlanarInsulationSelector from './PlanarInsulationSelector.vue'
 import ElementFromList from '/WebSharedComponents/DataInput/ElementFromList.vue'
@@ -105,6 +105,8 @@ export default {
             subscriptions,
             coilAlignments,
             _windTimer: null,
+            // The windings the scheduled wind was asked for (JSON).
+            _windAskedFor: null,
         }
     },
     computed: {
@@ -119,6 +121,7 @@ export default {
     watch: {
     },
     created () {
+        this._earlierWinds = usePendingWindsStore().pendingNowEnded(this.masStore.$id);
         reportPendingWinds(this.masStore.$id, () => this.tryingToSend);
     },
     mounted () {
@@ -128,11 +131,21 @@ export default {
         if (this.$stateStore.loadingDesign) {
             this.releaseLoadingDesignSoon();
         }
-        this.tryToWind();
-        this.assignLocalData(this.masStore.mas.magnetic);
-
-        this.getStackUp(this.masStore.mas.magnetic.coil);
-
+        const readAndWind = () => {
+            this.tryToWind();
+            this.assignLocalData(this.masStore.mas.magnetic);
+            this.getStackUp(this.masStore.mas.magnetic.coil);
+        };
+        // The panel this one replaces may still be winding the user's last change: the coil is read once that
+        // wind has landed (ABT #2998).
+        if (this._earlierWinds == null) {
+            readAndWind();
+        }
+        else {
+            this._earlierWinds.then(() => {
+                if (!this._isUnmounted) readAndWind();
+            });
+        }
 
         this.subscriptions.push(this.historyStore.$onAction(({name, args, after}) => {
             after(() => {
@@ -193,11 +206,18 @@ export default {
         this.getCoilAlignments();
     },
     beforeUnmount () {
+        this._isUnmounted = true;
         if (this._windTimer) {
-            // This wind was only scheduled: it will not run.
+            // This wind was only scheduled. It runs now, or the change that asked for it is lost with the
+            // panel (ABT #2998); not over other windings or another technology, when another design has taken the coil's place.
             clearTimeout(this._windTimer);
             this._windTimer = null;
-            this.tryingToSend = false;
+            if (this.windingsKey() === this._windAskedFor) {
+                this.windUnlessWound();
+            }
+            else {
+                this.tryingToSend = false;
+            }
         }
         if (this._loadingTimer) clearTimeout(this._loadingTimer);
         this.subscriptions.forEach((subscription) => {subscription();})
@@ -301,7 +321,22 @@ export default {
                 console.error(error);
             })
         },
+        windingsKey() {
+            return JSON.stringify([this.masStore.mas.magnetic.coil.functionalDescription, this.masStore.mas.inputs.designRequirements.wiringTechnology]);
+        },
+        // A coil that already has layers (from the adviser) is kept.
+        windUnlessWound() {
+            if (this.masStore.mas.magnetic.coil?.layersDescription != null &&
+                this.masStore.mas.magnetic.coil.layersDescription.length > 0) {
+                this.assignLocalData(this.masStore.mas.magnetic);
+                this.tryingToSend = false;
+            }
+            else {
+                this.wind();
+            }
+        },
         tryToWind() {
+            this._windAskedFor = this.windingsKey();
             if (!this.tryingToSend) {
                 this.recentChange = false
                 this.tryingToSend = true
@@ -313,15 +348,7 @@ export default {
                         this.tryToWind()
                     }
                     else {
-                        // Check if coil already has layers (from adviser) - if so, skip rewinding
-                        if (this.masStore.mas.magnetic.coil?.layersDescription != null &&
-                            this.masStore.mas.magnetic.coil.layersDescription.length > 0) {
-                            this.assignLocalData(this.masStore.mas.magnetic);
-                            this.tryingToSend = false;
-                        }
-                        else {
-                            this.wind();
-                        }
+                        this.windUnlessWound();
                     }
                 }
                 , this.$settingsStore.waitingTimeAfterChange);

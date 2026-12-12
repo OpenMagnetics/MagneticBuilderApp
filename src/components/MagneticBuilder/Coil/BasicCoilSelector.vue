@@ -17,7 +17,7 @@ import { useTaskQueueStore } from '../../../stores/taskQueue'
 import { useMagneticBuilderSettingsStore } from '../../../stores/magneticBuilderSettings'
 import { useWindingStudioStore } from '../../../stores/windingStudio'
 import { useStoredCoilLayoutStore } from '../../../stores/storedCoilLayout'
-import { reportPendingWinds } from '../../../stores/pendingWinds'
+import { reportPendingWinds, usePendingWindsStore } from '../../../stores/pendingWinds'
 
 import { tooltipsMagneticBuilder } from '/WebSharedComponents/assets/js/texts.js'
 </script>
@@ -206,6 +206,8 @@ export default {
             subscriptions,
             fieldOverlaySvg: null,
             _windTimer: null,
+            // The windings the scheduled wind was asked for (JSON).
+            _windAskedFor: null,
             _reboundsTimer: null,
             _fieldOverlayInFlight: false,
             _studioGestureKey: null,
@@ -351,6 +353,7 @@ export default {
         },
     },
     created () {
+        const earlierWinds = usePendingWindsStore().pendingNowEnded(this.masStore.$id);
         // A new core's bobbin on its way asks for a wind when it arrives, so it counts as one.
         reportPendingWinds(this.masStore.$id, () => this.tryingToSend || this.taskQueueStore.bobbinRegenerationPending);
         // Read the panel's knobs back from the coil BEFORE the inputs are created. Done in
@@ -362,6 +365,15 @@ export default {
         this._localDataRead = this.assignLocalData(this.masStore.mas.magnetic);
 
         this.getProportionsAndPattern(this.masStore.mas.magnetic.coil);
+
+        // The panel this one replaces may still be winding the user's last change: the knobs are read again
+        // from the coil it leaves (ABT #2998).
+        if (earlierWinds != null) {
+            this._localDataRead = this._localDataRead.catch(this.localDataReadFailed).then(() => earlierWinds).then(() => {
+                this.getProportionsAndPattern(this.masStore.mas.magnetic.coil);
+                return this.assignLocalData(this.masStore.mas.magnetic);
+            });
+        }
     },
     mounted () {
         // A design that has just been loaded: a coil that came wound keeps its layout
@@ -380,11 +392,9 @@ export default {
         }
         else {
             this._localDataRead.catch(this.localDataReadFailed);
-            // Coming back to a coil whose stored layout was kept (a reload, or back to the builder): the
-            // signature compares the insulation thicknesses read back from the coil, so winds wait for them.
-            if (this.storedCoilLayoutStore.signatureFor(this.masStore.$id) != null) {
-                this.holdWindsUntil(this._localDataRead.catch(() => {}));
-            }
+            // Winds wait for the insulation thicknesses read back from the coil: one that went out before them
+            // wound the coil without its insulation (ABT #2998), and a kept stored layout's signature compares them.
+            this.holdWindsUntil(this._localDataRead.catch(() => {}));
             this.tryToWind();
         }
 
@@ -502,10 +512,16 @@ export default {
     },
     beforeUnmount () {
         if (this._windTimer) {
-            // This wind was only scheduled: it will not run.
+            // This wind was only scheduled. It runs now, or the change that asked for it is lost with the
+            // panel (ABT #2998); not over other windings or another technology, when another design has taken the coil's place.
             clearTimeout(this._windTimer);
             this._windTimer = null;
-            this.tryingToSend = false;
+            if (this.windingsKey() === this._windAskedFor) {
+                this.wind();
+            }
+            else {
+                this.tryingToSend = false;
+            }
         }
         // Only this panel answers the new bobbin with a wind; the next one winds as it mounts.
         this.taskQueueStore.bobbinRegenerationPending = false;
@@ -1701,7 +1717,11 @@ export default {
                 this.$emit("fits", fits);
             })
         },
+        windingsKey() {
+            return JSON.stringify([this.masStore.mas.magnetic.coil.functionalDescription, this.masStore.mas.inputs.designRequirements.wiringTechnology]);
+        },
         tryToWind() {
+            this._windAskedFor = this.windingsKey();
             // A request while a wind is already running (its timer has fired) was dropped, so a change made
             // then (an Interleaving Order typed while the wire-advise wind ran) never reached the coil. It now
             // asks for one more wind when the running one ends (windEnded).
