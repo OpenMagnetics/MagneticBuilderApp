@@ -8,6 +8,7 @@ import { unitSystem } from '/WebSharedComponents/assets/js/units.js'
 import BasicTurnsSelector from './BasicTurnsSelector.vue'
 import BasicLabelPinSelector from './BasicLabelPinSelector.vue'
 import Wire2DVisualizer from '/WebSharedComponents/Common/Wire2DVisualizer.vue'
+import CurrentSignOffer from '/WebSharedComponents/Common/CurrentSignOffer.vue'
 import WindingSelector from '../Common/WindingSelector.vue'
 import { deepCopy } from '/WebSharedComponents/assets/js/utils.js'
 import { useHistoryStore } from '../../../stores/history'
@@ -18,6 +19,7 @@ import { useTaskQueueStore } from '../../../stores/taskQueue'
 <script>
 // Warnings and errors go to the host's log when it has one (notices.js).
 import { reportNotice, noticesShownInline } from '/WebSharedComponents/assets/js/notices.js'
+import { currentSignRefusalOf, CurrentSignCalculation } from '/WebSharedComponents/assets/js/currentSignRefusal.js'
 
 // Whether a newly built wire is the one the winding already has (no rewind needed).
 function isSameWire(currentWire, newWire) {
@@ -139,6 +141,10 @@ export default {
             forceUpdate,
             loading,
             errorMessage,
+            // Set when the engine refused a current for its sign: the panel offers to invert it (ABT #3527).
+            currentSignRefusal: null,
+            // Whether that refusal answered Advise all.
+            refusedAdvisingAll: false,
             subscriptions,
         }
     },
@@ -500,12 +506,20 @@ export default {
             }
         },
         adviseWireRequested() {
+            this.currentSignRefusal = null;
             this.loading = true;
             setTimeout(() => this.adviseWire(), 100);
         },
         adviseAllWiresRequested() {
+            this.currentSignRefusal = null;
             this.loading = true;
             setTimeout(() => this.adviseAllWires(), 100);
+        },
+        // True when the adviser failed on a current's sign, which the panel answers with the offer (ABT #3527).
+        refusedForCurrentSign(error, advisingAll) {
+            this.currentSignRefusal = currentSignRefusalOf(error);
+            this.refusedAdvisingAll = advisingAll;
+            return this.currentSignRefusal != null;
         },
         adviseAllWires() {
             if (this.masStore.mas.inputs.operatingPoints.length > 0) {
@@ -556,6 +570,10 @@ export default {
 
                 })
                 .catch(error => {
+                    if (this.refusedForCurrentSign(error, true)) {
+                        this.loading = false;
+                        return;
+                    }
                     this.errorMessage = "The wire adviser found no wire for this winding that fits. Choose a wire by hand.";
                     setTimeout(() => {this.errorMessage = ""}, 10000);
                     this.loading = false;
@@ -618,6 +636,10 @@ export default {
 
                 })
                 .catch(error => {
+                    if (this.refusedForCurrentSign(error, false)) {
+                        this.loading = false;
+                        return;
+                    }
                     this.errorMessage = "The wire adviser found no wire for this winding that fits. Choose a wire by hand.";
                     this.loading = false;
                     setTimeout(() => {this.errorMessage = ""}, 10000);
@@ -733,6 +755,16 @@ export default {
                 </div>
             </div>
             <div class="wire-config-body">
+                <CurrentSignOffer
+                    v-if="currentSignRefusal != null"
+                    :dataTestLabel="dataTestLabel + 'Wire'"
+                    :refusal="currentSignRefusal"
+                    :calculation="CurrentSignCalculation.coilAdviser"
+                    :masStore="masStore"
+                    :taskQueueStore="taskQueueStore"
+                    @inverted="refusedAdvisingAll ? adviseAllWiresRequested() : adviseWireRequested()"
+                    @outdated="currentSignRefusal = null"
+                />
                 <img :data-cy="dataTestLabel + '-BasicWireSelector-loading'" v-if="loading" class="mx-auto d-block col-12" alt="loading" style="width: 60%; height: auto;" :src="$settingsStore.loadingGif">
                 <div
                     v-if="useVisualizers && masStore.mas.magnetic.coil.functionalDescription[windingIndex] != null"

@@ -1,6 +1,7 @@
 <script setup>
 import { removeTrailingZeroes, deepCopy, isMobile, effectiveBobbin, formatPower } from '/WebSharedComponents/assets/js/utils.js'
 import DimensionReadOnly from '/WebSharedComponents/DataInput/DimensionReadOnly.vue'
+import CurrentSignOffer from '/WebSharedComponents/Common/CurrentSignOffer.vue'
 import WindingSelector from '../Common/WindingSelector.vue'
 import { tooltipsMagneticBuilder } from '/WebSharedComponents/assets/js/texts.js'
 import { useTaskQueueStore } from '../../../stores/taskQueue'
@@ -17,6 +18,8 @@ import { reportNotice, noticesShownInline } from '/WebSharedComponents/assets/js
 import { engineMessageInFull, engineMessageFirstSentence } from '../engineMessage.js'
 import { describeCoreHold } from '../coreHold.js'
 import { coreInfoModels } from '../Core/coreInfoModels.js'
+import { currentSignRefusalOf, CurrentSignCalculation } from '/WebSharedComponents/assets/js/currentSignRefusal.js'
+import * as windingFit from './windingFit.js'
 
 export default {
     props: {
@@ -77,10 +80,15 @@ export default {
             lastSimulatedModels,
             dataUptoDate,
             simulationError,
+            // Set while the engine refuses a winding's current for its sign: the offer to invert it says so itself, in place
+            // of the error (ABT #3527). Kept apart from the text: two refusals may be worded the same.
+            currentSignRefusal: null,
             subscriptions,
             _simTimer: null,
             _waitTimer: null,
             _simulateOnceWound: false,
+            // Numbers the simulations asked for, so that a refusal can tell whether a later one is on its way.
+            simulationRequest: 0,
             // On a held core: the core losses just before the hold (W), from the engine's core-loss calculation.
             lossesBeforeHold: null,
         }
@@ -163,19 +171,11 @@ export default {
         // designs ended up at >200 % with only an orange digit as feedback
         // (ABT #147).
         windingDoesNotFit() {
-            const f = this.fillingFactors;
-            if (f == null) return false;
-            // ABT #245: the engine now decides this and reports it as windingFits, so
-            // the displayed areaFillingFactor can be the true area fraction instead of
-            // doubling as an overfill ratio (a degenerate section used to make it read
-            // 6077 % for a winding that was 2.35 % full).
-            if (f.windingFits != null) return !f.windingFits;
-            // Older embedded engines (consumer apps ship their own WASM) do not send
-            // windingFits — fall back to the pre-#245 test, which gave the same verdict.
-            if (f.areaFillingFactor > 1) return true;
-            if (this.sectionsOrientation == 'contiguous' && f.contiguousFillingFactor > 1) return true;
-            if (this.sectionsOrientation == 'overlapping' && f.overlappingFillingFactor > 1) return true;
-            return false;
+            return windingFit.windingDoesNotFit(this.fillingFactors, this.sectionsOrientation);
+        },
+        windingDoesNotFitMessage() {
+            const stackingLabel = this.sectionsOrientation == 'contiguous' ? this.contiguousLabel : this.overlappingLabel;
+            return windingFit.windingDoesNotFitMessage(this.fillingFactors, this.sectionsOrientation, stackingLabel == 'radial' ? 'radial height' : stackingLabel);
         },
     },
     watch: {
@@ -204,7 +204,7 @@ export default {
                     if (this.coreHeldFinding === finding) this.lossesBeforeHold = hold?.lossesBeforeHold ?? null;
                 })
                 .catch((error) => {
-                    this.simulationError = `The losses before the hold could not be computed: ${error?.message || String(error)}`;
+                    this.setSimulationError(`The losses before the hold could not be computed: ${error?.message || String(error)}`);
                 });
             },
         },
@@ -282,6 +282,13 @@ export default {
         this.subscriptions.forEach((subscription) => {subscription();})
     },
     methods: {
+        setSimulationError(message, currentSignRefusal = null) {
+            this.simulationError = message;
+            this.currentSignRefusal = currentSignRefusal;
+        },
+        overfilledText(factorName) {
+            return windingFit.overfilledCellText(this.fillingFactors, this.sectionsOrientation, factorName);
+        },
         inlineNotices() {
             return noticesShownInline();
         },
@@ -407,7 +414,7 @@ export default {
                 // A design started empty on the bench has no operating point yet; MKF simulates a design at its
                 // operating points, so there is nothing to compute (ABT #3511). The bench's results strip says what to add.
                 useSimulationFindingsStore().clear(this.masStore.$id);
-                this.simulationError = '';
+                this.setSimulationError('');
                 this.loading = false;
                 this.dataUptoDate = false;
                 return;
@@ -417,7 +424,7 @@ export default {
                 // MKF refuses this copy of the core material; computing with it only repeats that
                 // refusal. The panel says it must be updated; a new material simulates again.
                 useSimulationFindingsStore().clear(this.masStore.$id);
-                this.simulationError = '';
+                this.setSimulationError('');
                 this.loading = false;
                 this.dataUptoDate = false;
                 return;
@@ -479,6 +486,7 @@ export default {
                     useSimulationFindingsStore().clear(this.masStore.$id);
                     useSimulationFindingsStore().simulationStarted(this.masStore.$id);
                     const simulatedDesign = designSignature(this.masStore.mas);
+                    const request = ++this.simulationRequest;
                     this.taskQueueStore.simulate(this.masStore.mas, modelsData).then((mas) => {
 
                         this.lastSimulatedInputs = inputsString;
@@ -490,7 +498,7 @@ export default {
                         useSimulationFindingsStore().simulationEnded(this.masStore.$id, simulatedDesign);
                         this.loading = false;
                         this.dataUptoDate = true;
-                        this.simulationError = '';
+                        this.setSimulationError('');
                         // MKF's verdict on these outputs, per operating point (ABT #1855). Asked
                         // for this simulation only: a later one replaces it, a failed one drops it.
                         const findingsStore = useSimulationFindingsStore();
@@ -501,13 +509,25 @@ export default {
                         })
                         .catch((error) => {
                             findingsStore.clear(this.masStore.$id);
-                            this.simulationError = `The engine could not check the simulated results for problems: ${error?.message || String(error)}`;
+                            this.setSimulationError(`The engine could not check the simulated results for problems: ${error?.message || String(error)}`);
                         });
                     })
                     .catch(error => {
+                        const currentSignRefusal = currentSignRefusalOf(error);
+                        // A current was refused that the design no longer has: the user inverted it, or edited it, while
+                        // this ran (ABT #3527). Offering to invert it would be about the old one. A later simulation on
+                        // its way answers instead; with none, it is asked for here, because a simulation that starts
+                        // during the inversion hides the offer, and then nobody hears that it is done.
+                        const superseded = request !== this.simulationRequest;
+                        if (currentSignRefusal != null && (superseded || designSignature(this.masStore.mas) !== simulatedDesign)) {
+                            useSimulationFindingsStore().simulationEnded(this.masStore.$id, null);
+                            // Asked of every panel, as the offer's own `inverted` does: the others were refused too.
+                            if (!superseded) this.$stateStore.resimulate();
+                            return;
+                        }
                         // Show the real MKF error in the panel — a console-only
                         // error made simulation failures look like a silent hang.
-                        this.simulationError = error?.message || String(error);
+                        this.setSimulationError(error?.message || String(error), currentSignRefusal);
                         this.dataUptoDate = false;
                         // The stored outputs were computed for an earlier state of this
                         // design (a loaded file's, or the last edit's). Kept, they read as
@@ -535,7 +555,7 @@ export default {
                 else {
                     // Inputs match the last successful simulation — the shown
                     // values are valid, so any lingering error is stale.
-                    this.simulationError = '';
+                    this.setSimulationError('');
                     this.dataUptoDate = true;
                     this.loading = false;
                 }
@@ -570,8 +590,18 @@ export default {
             >The core material {{ refusedCoreMaterial.name }} must be updated: the engine refuses this design's copy of its data, so nothing is computed with it. Update it to the library's copy, or choose another material.</h6>
             <!-- Shown here as well as in the Engine log (Alf, 2026-11-05, ABT #2277). First sentence
                  inline, all of it on hover. -->
+            <CurrentSignOffer
+                v-if="currentSignRefusal != null && !loading"
+                :dataTestLabel="dataTestLabel + '-CoilInfo'"
+                :refusal="currentSignRefusal"
+                :calculation="CurrentSignCalculation.simulation"
+                :masStore="masStore"
+                :taskQueueStore="taskQueueStore"
+                @inverted="$stateStore.resimulate()"
+                @outdated="$stateStore.resimulate()"
+            />
             <h6
-                v-if="simulationError"
+                v-else-if="simulationError && currentSignRefusal == null"
                 :data-cy="dataTestLabel + '-CoilInfo-SimulationError'"
                 v-tooltip="simulationErrorFull"
                 :aria-label="simulationErrorFull"
@@ -692,6 +722,7 @@ export default {
                             :dataTestLabel="dataTestLabel + '-FillingFactor'"
                             :numberDecimals="2"
                             :value="fillingFactors.areaFillingFactor"
+                            :valueText="overfilledText('areaFillingFactor')"
                             :useTitleCase="false"
                             :disableShortenLabels="true"
                             :labelWidthProportionClass="'col-4'"
@@ -715,6 +746,7 @@ export default {
                             :dataTestLabel="dataTestLabel + '-FillingFactor'"
                             :numberDecimals="2"
                             :value="fillingFactors.contiguousFillingFactor"
+                            :valueText="overfilledText('contiguousFillingFactor')"
                             :useTitleCase="false"
                             :disableShortenLabels="true"
                             :labelWidthProportionClass="'col-4'"
@@ -738,6 +770,7 @@ export default {
                             :dataTestLabel="dataTestLabel + '-FillingFactor'"
                             :numberDecimals="2"
                             :value="fillingFactors.overlappingFillingFactor"
+                            :valueText="overfilledText('overlappingFillingFactor')"
                             :useTitleCase="false"
                             :disableShortenLabels="true"
                             :labelWidthProportionClass="'col-4'"
@@ -757,7 +790,7 @@ export default {
                     class="coilinfo-nofit-warning"
                     :style="{ color: $styleStore.magneticBuilder.inputLabelDangerBgColor }"
                 >
-                    Winding does not fit this core (fill factor above 100 %). Advise a new wire or pick a larger core.
+                    {{ windingDoesNotFitMessage }}
                 </label>
 
                 <div class="coilinfo-winding-bar">

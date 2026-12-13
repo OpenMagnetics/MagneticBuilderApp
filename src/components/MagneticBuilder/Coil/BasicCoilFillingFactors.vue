@@ -2,6 +2,7 @@
 import DimensionReadOnly from '/WebSharedComponents/DataInput/DimensionReadOnly.vue'
 import { toTitleCase, checkAndFixMas, deepCopy, range, effectiveBobbin } from '/WebSharedComponents/assets/js/utils.js'
 import { tooltipsMagneticBuilder } from '/WebSharedComponents/assets/js/texts.js'
+import * as windingFit from './windingFit.js'
 </script>
 
 <script>
@@ -29,16 +30,11 @@ export default {
         // Fill factor above 100 % = the winding physically cannot fit this core
         // (ABT #147: Core Advise keeps the wire while swapping the core).
         windingDoesNotFit() {
-            const f = this.data?.fillingFactors;
-            if (f == null) return false;
-            // ABT #245: the engine reports the verdict as windingFits, leaving
-            // areaFillingFactor free to be the true area fraction.
-            if (f.windingFits != null) return !f.windingFits;
-            // Older embedded engines do not send windingFits — pre-#245 test, same verdict.
-            if (f.areaFillingFactor > 1) return true;
-            if (this.data.sectionsOrientation == 'contiguous' && f.contiguousFillingFactor > 1) return true;
-            if (this.data.sectionsOrientation == 'overlapping' && f.overlappingFillingFactor > 1) return true;
-            return false;
+            return windingFit.windingDoesNotFit(this.data?.fillingFactors, this.data?.sectionsOrientation);
+        },
+        windingDoesNotFitMessage() {
+            const stackingLabel = this.data.sectionsOrientation == 'contiguous' ? this.contiguousLabel : this.overlappingLabel;
+            return windingFit.windingDoesNotFitMessage(this.data.fillingFactors, this.data.sectionsOrientation, stackingLabel == 'radial' ? 'radial height' : stackingLabel);
         },
         contiguousLabel() {
             try {
@@ -68,7 +64,12 @@ export default {
                 return "width"
             }
         }
-    }
+    },
+    methods: {
+        overfilledText(factorName) {
+            return windingFit.overfilledCellText(this.data.fillingFactors, this.data.sectionsOrientation, factorName);
+        },
+    },
 }
 </script>
 
@@ -94,6 +95,7 @@ export default {
                         :dataTestLabel="dataTestLabel + '-FillingFactor'"
                         :numberDecimals="2"
                         :value="data.fillingFactors.areaFillingFactor"
+                        :valueText="overfilledText('areaFillingFactor')"
                         :useTitleCase="false"
                         :disableShortenLabels="true"
                         :labelWidthProportionClass="'col-4'"
@@ -117,6 +119,7 @@ export default {
                         :dataTestLabel="dataTestLabel + '-FillingFactor'"
                         :numberDecimals="2"
                         :value="data.fillingFactors.contiguousFillingFactor"
+                        :valueText="overfilledText('contiguousFillingFactor')"
                         :useTitleCase="false"
                         :disableShortenLabels="true"
                         :labelWidthProportionClass="'col-4'"
@@ -140,6 +143,7 @@ export default {
                         :dataTestLabel="dataTestLabel + '-FillingFactor'"
                         :numberDecimals="2"
                         :value="data.fillingFactors.overlappingFillingFactor"
+                        :valueText="overfilledText('overlappingFillingFactor')"
                         :useTitleCase="false"
                         :disableShortenLabels="true"
                         :labelWidthProportionClass="'col-4'"
@@ -157,7 +161,7 @@ export default {
                     class="filling-nofit-warning"
                     :style="{ color: $styleStore.magneticBuilder.inputLabelDangerBgColor }"
                 >
-                    Winding does not fit this core (fill factor above 100 %). Advise a new wire or pick a larger core.
+                    {{ windingDoesNotFitMessage }}
                 </label>
             </div>
         </div>

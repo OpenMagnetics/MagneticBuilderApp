@@ -1,6 +1,7 @@
 <script setup>
 import ScatterChartComparator from '/WebSharedComponents/Common/ScatterChartComparator.vue'
 import ElementFromList from '/WebSharedComponents/DataInput/ElementFromList.vue'
+import CurrentSignOffer from '/WebSharedComponents/Common/CurrentSignOffer.vue'
 </script>
 
 <script>
@@ -8,6 +9,7 @@ import { useTaskQueueStore } from '../../../stores/taskQueue'
 import { useHistoryStore } from '../../../stores/history'
 import { applyAdvisedCore } from '../Core/applyAdvisedCore.js'
 import { formatUnit, toCamelCase } from '/WebSharedComponents/assets/js/utils.js'
+import { currentSignRefusalOf, CurrentSignCalculation } from '/WebSharedComponents/assets/js/currentSignRefusal.js'
 
 /**
  * What else this design could be built on (ABT #1121).
@@ -117,6 +119,8 @@ export default {
             loading: false,
             adopting: false,
             errorMessage: '',
+            // Set instead of errorMessage when the engine refused a current for its sign: the panel offers to invert it (ABT #3527).
+            currentSignRefusal: null,
             refetchTimer: null,
         }
     },
@@ -317,6 +321,7 @@ export default {
             }
             this.loading = true;
             this.errorMessage = '';
+            this.currentSignRefusal = null;
             try {
                 this.ownCandidates = await this.taskQueueStore.adviseCoreCandidates(
                     this.masStore.mas.inputs,
@@ -326,7 +331,8 @@ export default {
                 );
             }
             catch (error) {
-                this.errorMessage = error.message;
+                this.currentSignRefusal = currentSignRefusalOf(error);
+                if (this.currentSignRefusal == null) this.errorMessage = error.message;
                 this.$emit('error', error);
             }
             finally {
@@ -423,6 +429,17 @@ export default {
             :data-cy="dataTestLabel + '-Alternatives-error'"
             class="alternatives-message alternatives-error"
         >{{ errorMessage }}</p>
+
+        <CurrentSignOffer
+            v-else-if="currentSignRefusal != null"
+            :dataTestLabel="dataTestLabel + '-Alternatives'"
+            :refusal="currentSignRefusal"
+            :calculation="CurrentSignCalculation.inputsAdviser"
+            :masStore="masStore"
+            :taskQueueStore="taskQueueStore"
+            @inverted="findAlternatives"
+            @outdated="currentSignRefusal = null"
+        />
 
         <p
             v-else-if="shownCandidates == null && !loading"

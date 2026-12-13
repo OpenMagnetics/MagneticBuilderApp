@@ -3,6 +3,7 @@ import ElementFromList from '/WebSharedComponents/DataInput/ElementFromList.vue'
 import Dimension from '/WebSharedComponents/DataInput/Dimension.vue'
 import CoreGappingSelector from '/WebSharedComponents/Common/CoreGappingSelector.vue'
 import Magnetic3DVisualizer from '/WebSharedComponents/Common/Magnetic3DVisualizer.vue'
+import CurrentSignOffer from '/WebSharedComponents/Common/CurrentSignOffer.vue'
 import BasicCoreSubmenu from './BasicCoreSubmenu.vue'
 import { coreAdviserWeights, defaultUngappedGapping } from '/WebSharedComponents/assets/js/defaults.js'
 import * as Defaults from '/WebSharedComponents/assets/js/defaults.js'
@@ -20,6 +21,7 @@ import { tooltipsMagneticBuilder } from '/WebSharedComponents/assets/js/texts.js
 <script>
 // Warnings and errors go to the host's log when it has one (notices.js).
 import { reportNotice, noticesShownInline } from '/WebSharedComponents/assets/js/notices.js'
+import { currentSignRefusalOf, CurrentSignCalculation } from '/WebSharedComponents/assets/js/currentSignRefusal.js'
 // In the plain block, not <script setup>: methods below call it, and an Options
 // API method cannot see a <script setup> binding.
 import { applyAdvisedCore } from './applyAdvisedCore.js'
@@ -134,6 +136,8 @@ export default {
             coreMaterialManufacturers,
             coreMaterialNames,
             errorMessage,
+            // Set when the engine refused a current for its sign: the panel offers to invert it (ABT #3527).
+            currentSignRefusal: null,
             loading,
             forceUpdate,
             subscriptions,
@@ -912,6 +916,7 @@ export default {
         adviseCoreRequested() {
             // A new advise replaces the last one's error (and reports its own, even when it is the same).
             this.errorMessage = "";
+            this.currentSignRefusal = null;
             this.loading = true;
             setTimeout(() => this.adviseCore(), 100);
         },
@@ -951,9 +956,17 @@ export default {
                     // to the user: one is "relax the requirements", the other is
                     // "something broke". Both say the engine's reason, and stay until
                     // dismissed or replaced by the next advise.
-                    this.errorMessage = error?.noCandidate === true
+                    this.currentSignRefusal = currentSignRefusalOf(error);
+                    const message = error?.noCandidate === true
                         ? `No core can be advised for these requirements: ${error.engineReason} Try another core-advise mode in Settings, or relax the requirements.`
                         : `The core adviser failed: ${error?.message ?? String(error)}`;
+                    if (this.currentSignRefusal != null) {
+                        // The offer says it in the panel; the Engine log keeps the engine's own words.
+                        reportNotice('ERROR', 'Core', message);
+                    }
+                    else {
+                        this.errorMessage = message;
+                    }
                     this.loading = false;
                     this.$emit('coreProcessed', false, error);
                 });
@@ -1039,6 +1052,16 @@ export default {
                 </div>
             </div>
             <div class="core-config-body">
+                <CurrentSignOffer
+                    v-if="currentSignRefusal != null"
+                    :dataTestLabel="dataTestLabel + '-Core'"
+                    :refusal="currentSignRefusal"
+                    :calculation="CurrentSignCalculation.inputsAdviser"
+                    :masStore="masStore"
+                    :taskQueueStore="taskQueueStore"
+                    @inverted="adviseCoreRequested"
+                    @outdated="currentSignRefusal = null"
+                />
                 <div
                     v-if="useVisualizers && masStore.mas.magnetic.core.functionalDescription != null"
                     class="row mb-2"
