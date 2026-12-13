@@ -346,4 +346,41 @@ export default {
     color: var(--p-gray-500);
     margin-top: 0.8rem;
 }
+
+/* On a phone the folded sheet is one line of the page, pressed anywhere to open it (ABT #3605). */
+@media (max-width: 767.98px) {
+    .sheet {
+        position: relative;
+        border-left: 0;
+        border-bottom: 1px solid var(--p-gray-800);
+    }
+    .sheet-fold .pi {
+        transform: rotate(-90deg);
+    }
+    .sheet-folded {
+        flex-direction: row;
+        align-items: center;
+    }
+    .sheet-folded .sheet-bar {
+        order: 3;
+        border-bottom: 0;
+    }
+    .sheet-folded .sheet-fold::after {
+        content: '';
+        position: absolute;
+        inset: 0;
+    }
+    .sheet-folded .sheet-counts {
+        order: 2;
+        flex-direction: row;
+    }
+    .sheet-slim-title {
+        order: 1;
+        flex: 1;
+        writing-mode: horizontal-tb;
+        margin: 0.75rem;
+        font-weight: 600;
+        color: var(--p-white);
+    }
+}
 </style>

@@ -59,6 +59,9 @@ const COMPLETENESS_SETTLE_MS = 1200;
 
 const LOOK_FROM = Object.freeze({ Section: 'section', Solid: 'solid' });
 
+// A phone: the three columns become one page (the same width as the styles below, ABT #3605).
+const onPhone = () => window.matchMedia('(max-width: 767.98px)').matches;
+
 const DOCK_TABS = {
     numbers: 'Numbers',
     graphs: 'Graphs',
@@ -263,7 +266,23 @@ export default {
         },
         followNextStep() {
             if (this.nextStep.part != null) this.selectPart(this.nextStep.part);
-            else this.sheetFolded = false;
+            else {
+                this.sheetFolded = false;
+                this.bringIntoView('sheet');
+            }
+        },
+        /** On a phone the part or the sheet asked for is further down the page: go there. */
+        bringIntoView(ref) {
+            if (!onPhone()) return;
+            this.$nextTick(() => {
+                const target = this.$refs[ref];
+                (Array.isArray(target) ? target[0] : target.$el ?? target).scrollIntoView({ block: 'start' });
+            });
+        },
+        /** Pressing a part opens it; on a phone, pressing the open one closes it, as its line opens in place. */
+        pressPart(part) {
+            if (onPhone() && !this.structureFolded && this.selectedPart === part) this.structureFolded = true;
+            else this.selectPart(part);
         },
         toggleFocusMode() {
             setFocusMode(!this.focusMode);
@@ -287,6 +306,7 @@ export default {
             if (!Object.values(BenchPart).includes(part)) throw new Error(`Unknown bench part '${part}'`);
             if (view != null && !Object.values(BenchView).includes(view)) throw new Error(`Unknown bench view '${view}'`);
             this.selectPart(part);
+            this.bringIntoView('part-' + part);
             if (view === BenchView.FitProblems) {
                 this.lookFrom = LOOK_FROM.Section;
                 this.lenses = [PLOT_MODES.BASIC];
@@ -377,7 +397,7 @@ export default {
             </p>
             <p v-if="!structureFolded && (coreKind.error || kindError)" class="bench-kind-note bench-kind-error" :data-cy="dataTestLabel + '-Bench-Kind-error'">{{ coreKind.error ?? kindError }}</p>
 
-            <div v-for="node in structure" :key="node.part" class="bench-part">
+            <div v-for="node in structure" :key="node.part" :ref="'part-' + node.part" class="bench-part">
                 <button
                     type="button"
                     class="bench-node"
@@ -386,7 +406,7 @@ export default {
                     :data-cy="dataTestLabel + '-Bench-node-' + node.part"
                     :title="structureFolded ? node.title + ': ' + node.lines.join('; ') : null"
                     :aria-expanded="selectedPart === node.part && !structureFolded"
-                    @click="selectPart(node.part)"
+                    @click="pressPart(node.part)"
                 >
                     <span class="bench-node-title">{{ structureFolded ? node.title.split(' ')[0] : node.title }}</span>
                     <template v-if="!structureFolded">
@@ -614,12 +634,13 @@ export default {
 
             <!-- Dock: the numbers and graphs of today's info panels, closed until a tab is chosen.
                  The panels stay mounted while it is closed: Core Info runs the simulation. -->
-            <div class="bench-dock" :class="{ 'bench-dock-open': dockTab != null }" :data-cy="dataTestLabel + '-Bench-Dock'">
+            <div class="bench-dock" :class="{ 'bench-dock-open': dockTab != null }" :style="{ '--dock-open-line': dockTab == null ? null : Object.keys(DOCK_TABS).indexOf(dockTab) }" :data-cy="dataTestLabel + '-Bench-Dock'">
                 <div class="bench-bar bench-dock-tabs">
                     <button
-                        v-for="(label, key) in DOCK_TABS"
+                        v-for="(label, key, index) in DOCK_TABS"
                         :key="key"
                         type="button"
+                        :style="{ '--dock-line': index }"
                         class="bench-tab"
                         :class="{ 'bench-tab-on': dockTab === key }"
                         :data-cy="dataTestLabel + '-Bench-Dock-tab-' + key"
@@ -630,7 +651,7 @@ export default {
                     <button
                         v-if="dockTab != null"
                         type="button"
-                        class="bench-btn"
+                        class="bench-btn bench-dock-hide"
                         :data-cy="dataTestLabel + '-Bench-Dock-hide'"
                         @click="dockTab = null"
                     >Hide</button>
@@ -702,6 +723,7 @@ export default {
 
         <!-- Spec sheet: requirements and MKF's findings, judged by MKF; "Go to" opens the part. -->
         <SpecSheet
+            ref="sheet"
             v-model:folded="sheetFolded"
             :masStore="masStore"
             :operatingPointIndex="operatingPointIndex"
@@ -1099,5 +1121,114 @@ export default {
     font-size: 0.85rem;
     margin: 0;
     padding: 1.5rem 0.75rem;
+}
+
+/* A phone (ABT #3605): one page that scrolls. The drawing, the next step and the results first, then the parts, the
+   spec sheet and the dock as lines that open in place. Same width as onPhone(). */
+@media (max-width: 767.98px) {
+    .bench {
+        position: relative;
+        display: flex;
+        flex-direction: column;
+    }
+    .bench-mid,
+    .bench-canvas-bar,
+    .bench-dock-tabs {
+        display: contents;
+    }
+    .bench-view {
+        position: absolute;
+        top: 0.35rem;
+        left: 0.75rem;
+        z-index: 40;
+    }
+    .bench-pop {
+        width: calc(100vw - 1.5rem);
+    }
+    .bench-view-summary {
+        order: 0;
+        min-height: 2.7rem;
+        padding: 0.65rem 0.75rem 0 6.5rem;
+    }
+    .bench-canvas {
+        order: 1;
+        flex: none;
+        height: 75vw;
+    }
+    .bench-canvas-bar > .bench-btn {
+        order: 2;
+        margin: 0.4rem 0.75rem 0;
+        padding: 0.4rem 0.75rem;
+    }
+    .bench-canvas-bar > .bench-spacer,
+    .bench-dock-tabs > .bench-spacer {
+        display: none;
+    }
+    .bench-next-group {
+        order: 3;
+        margin: 0;
+        justify-content: space-between;
+        padding: 0.5rem 0.75rem;
+        border-top: 1px solid var(--p-gray-800);
+    }
+    .bench-main-btn {
+        padding: 0.4rem 0.75rem;
+    }
+    .bench-mid > :deep(.rstrip) {
+        order: 4;
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+    .bench-structure {
+        order: 5;
+        border-right: 0;
+        border-top: 1px solid var(--p-gray-700);
+        overflow: visible;
+    }
+    .bench-structure .bench-title {
+        display: block !important;
+    }
+    .bench-part,
+    .bench > :deep(.sheet) {
+        scroll-margin-top: calc(var(--om-header-height, 60px) + 0.5rem);
+    }
+    .bench-node,
+    .bench-folded .bench-node {
+        padding: 0.75rem;
+        border-bottom: 1px solid var(--p-gray-800);
+    }
+    .bench > :deep(.sheet) {
+        order: 6;
+    }
+    .bench-dock,
+    .bench-dock-open {
+        order: 7;
+        flex: none;
+        border-top: 0;
+    }
+    .bench-tab {
+        order: calc(var(--dock-line) * 2);
+        text-align: left;
+        padding: 0.75rem;
+        border: 0;
+        border-bottom: 1px solid var(--p-gray-800);
+        font-size: 1rem;
+        color: var(--p-white);
+    }
+    .bench-tab-on {
+        border-left: 3px solid var(--p-primary);
+        background: rgba(var(--p-primary-rgb), 0.2);
+    }
+    .bench-dock-hide {
+        display: none;
+    }
+    .bench-dock-body {
+        order: calc(var(--dock-open-line) * 2 + 1);
+        flex: none;
+        max-width: 100vw;
+    }
+    .bench-numbers {
+        grid-template-columns: minmax(0, 1fr);
+    }
 }
 </style>
