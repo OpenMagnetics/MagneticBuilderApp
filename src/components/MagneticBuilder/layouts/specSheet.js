@@ -56,6 +56,7 @@ export const FINDINGS = Object.freeze({
     CORE_TEMPERATURE_LIMIT_NOT_STATED: { title: 'Core temperature not checked', verdict: Verdict.Model, part: BenchPart.Core },
     CORE_ABOVE_MATERIAL_DATA_LIMIT: { title: 'Core past its material data', verdict: Verdict.Model, part: BenchPart.Core },
     WINDING_TEMPERATURE_ABOVE_LIMIT: { title: 'Winding temperature above its limit', verdict: Verdict.Fail, part: BenchPart.Windings },
+    WINDING_TEMPERATURE_BEYOND_INSULATION_CLASSES: { title: 'Winding hotter than any insulation allows', verdict: Verdict.Fail, part: BenchPart.Windings },
     WINDING_TEMPERATURE_LIMIT_NOT_STATED: { title: 'Winding temperature not checked', verdict: Verdict.Model, part: BenchPart.Windings },
     NO_THERMAL_OPERATING_POINT: { title: 'No thermal operating point', verdict: Verdict.Fail, part: null },
     EDGEWISE_BEND_BELOW_COATING_MANDREL: { title: 'Edgewise bend tighter than the coating allows', verdict: Verdict.Fail, part: BenchPart.Arrangement },

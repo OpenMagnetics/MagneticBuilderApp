@@ -48,8 +48,9 @@ const TITLES = Object.freeze({
 const DANGER_FINDINGS = Object.freeze({
     [ResultCell.MagnetizingInductance]: ['CORE_SATURATES'],
     [ResultCell.CoreLosses]: ['CORE_SATURATES'],
-    [ResultCell.TotalLosses]: ['CORE_SATURATES'],
-    [ResultCell.HottestPoint]: ['CORE_TEMPERATURE_ABOVE_LIMIT', 'WINDING_TEMPERATURE_ABOVE_LIMIT'],
+    [ResultCell.WindingLosses]: ['WINDING_TEMPERATURE_BEYOND_INSULATION_CLASSES'],
+    [ResultCell.TotalLosses]: ['CORE_SATURATES', 'WINDING_TEMPERATURE_BEYOND_INSULATION_CLASSES'],
+    [ResultCell.HottestPoint]: ['WINDING_TEMPERATURE_BEYOND_INSULATION_CLASSES', 'CORE_TEMPERATURE_ABOVE_LIMIT', 'WINDING_TEMPERATURE_ABOVE_LIMIT'],
 });
 
 /** A number the engine gives as a DimensionWithTolerance. A missing nominal on a present output throws. */
