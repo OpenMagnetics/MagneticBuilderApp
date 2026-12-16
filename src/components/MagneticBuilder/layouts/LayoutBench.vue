@@ -12,6 +12,8 @@ import BenchEngineDrawings, { EngineDrawing } from './BenchEngineDrawings.vue'
 import BenchFitProblems from './BenchFitProblems.vue'
 import Magnetic2DVisualizer from '/WebSharedComponents/Common/Magnetic2DVisualizer.vue'
 import Magnetic3DVisualizer from '/WebSharedComponents/Common/Magnetic3DVisualizer.vue'
+import RefusedCoreMaterialStatement from '../Common/RefusedCoreMaterialStatement.vue'
+import { useRefusedCoreMaterialStore } from '../../../stores/refusedCoreMaterial'
 </script>
 
 <script>
@@ -113,6 +115,11 @@ export default {
         };
     },
     computed: {
+        // MKF refused the design's copy of its core material when it was loaded: the temperature view
+        // computes nothing with it and says so, as the info panels do (Alf, 2026-10-27).
+        refusedCoreMaterial() {
+            return useRefusedCoreMaterialStore().of(this.masStore.$id, this.masStore.mas.magnetic?.core?.functionalDescription?.material);
+        },
         /** The kind of the design's core: { kind, error }. A family no kind holds is an error shown, not hidden. */
         coreKind() {
             try {
@@ -599,10 +606,19 @@ export default {
                             :wholeSection="true"
                             :includeFringingInit="$stateStore.magnetic2DVisualizerState.includeFringing"
                             :enableTemperaturePlot="enableTemperaturePlot"
+                            :temperaturePlotWithheld="refusedCoreMaterial != null"
                             :backgroundColor="'var(--p-dark)'"
                             :textColor="'var(--p-white)'"
                             :loadingGif="$settingsStore.loadingGif"
-                        />
+                        >
+                            <template #temperature-withheld>
+                                <RefusedCoreMaterialStatement
+                                    v-if="refusedCoreMaterial != null"
+                                    :refusal="refusedCoreMaterial"
+                                    :dataCy="dataTestLabel + '-TemperatureView-RefusedCoreMaterial'"
+                                />
+                            </template>
+                        </Magnetic2DVisualizer>
                     </div>
                 </template>
                 <div v-else class="bench-drawing" :data-cy="dataTestLabel + '-Bench-drawing-solid'">

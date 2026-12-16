@@ -6,6 +6,7 @@ import { tooltipsMagneticBuilder } from '/WebSharedComponents/assets/js/texts.js
 import { useTaskQueueStore } from '../../../stores/taskQueue'
 import { useModelSettingsStore } from '../../../stores/modelSettings'
 import { useRefusedCoreMaterialStore } from '../../../stores/refusedCoreMaterial'
+import RefusedCoreMaterialStatement from '../Common/RefusedCoreMaterialStatement.vue'
 </script>
 
 <script>
@@ -395,12 +396,11 @@ export default {
             </div>
         </div>
         <div class="coreinfo-body">
-            <h6
+            <RefusedCoreMaterialStatement
                 v-if="refusedCoreMaterial != null"
-                :data-cy="dataTestLabel + '-CoreInfo-RefusedCoreMaterial'"
-                v-tooltip="refusedCoreMaterial.message"
-                class="text-danger my-2"
-            >The core material {{ refusedCoreMaterial.name }} must be updated: the engine refuses this design's copy of its data, so nothing is computed with it. Update it to the library's copy, or choose another material.</h6>
+                :refusal="refusedCoreMaterial"
+                :dataCy="dataTestLabel + '-CoreInfo-RefusedCoreMaterial'"
+            />
             <!-- A core change the engine refused (ABT #2410): the design kept its previous core, and this
                  says why, here as well as in the Engine log. -->
             <h6

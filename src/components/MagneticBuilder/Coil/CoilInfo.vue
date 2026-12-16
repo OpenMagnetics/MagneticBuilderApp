@@ -9,6 +9,7 @@ import { useModelSettingsStore } from '../../../stores/modelSettings'
 import { useSimulationFindingsStore, designSignature } from '../../../stores/simulationFindings'
 import { usePendingWindsStore } from '../../../stores/pendingWinds'
 import { useRefusedCoreMaterialStore } from '../../../stores/refusedCoreMaterial'
+import RefusedCoreMaterialStatement from '../Common/RefusedCoreMaterialStatement.vue'
 import * as Defaults from '/WebSharedComponents/assets/js/defaults.js'
 </script>
 
@@ -582,12 +583,11 @@ export default {
         </div>
 
         <div class="coilinfo-body">
-            <h6
+            <RefusedCoreMaterialStatement
                 v-if="refusedCoreMaterial != null"
-                :data-cy="dataTestLabel + '-CoilInfo-RefusedCoreMaterial'"
-                v-tooltip="refusedCoreMaterial.message"
-                class="text-danger my-2"
-            >The core material {{ refusedCoreMaterial.name }} must be updated: the engine refuses this design's copy of its data, so nothing is computed with it. Update it to the library's copy, or choose another material.</h6>
+                :refusal="refusedCoreMaterial"
+                :dataCy="dataTestLabel + '-CoilInfo-RefusedCoreMaterial'"
+            />
             <!-- Shown here as well as in the Engine log (Alf, 2026-11-05, ABT #2277). First sentence
                  inline, all of it on hover. -->
             <CurrentSignOffer

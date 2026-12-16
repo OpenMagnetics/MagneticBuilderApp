@@ -6,6 +6,8 @@ import { useTaskQueueStore } from '../../../stores/taskQueue'
 </script>
 
 <script>
+import { PLOT_MODES } from '/WebSharedComponents/Common/Magnetic2DVisualizer.vue'
+
 export default {
     emits: ['fillingFactorsChanged'],
     props: {
@@ -229,6 +231,11 @@ export default {
             // came with a reason is not going to fix itself, so stop retrying it.
             if (message) {
                 this.plotError = String(message);
+                // A failed temperature plot says why in the plot area and leaves no drawing behind:
+                // that is the view's current state, not a stale image, so it is not dimmed.
+                if (this.$stateStore.magnetic2DVisualizerState.plotMode === PLOT_MODES.TEMPERATURE_FIELD) {
+                    this.imageUpToDate = true;
+                }
                 return;
             }
             this.plotError = '';

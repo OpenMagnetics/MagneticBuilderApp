@@ -20,6 +20,8 @@ import { useStoredCoilLayoutStore } from '../../../stores/storedCoilLayout'
 import { reportPendingWinds, usePendingWindsStore } from '../../../stores/pendingWinds'
 
 import { tooltipsMagneticBuilder } from '/WebSharedComponents/assets/js/texts.js'
+import RefusedCoreMaterialStatement from '../Common/RefusedCoreMaterialStatement.vue'
+import { useRefusedCoreMaterialStore } from '../../../stores/refusedCoreMaterial'
 </script>
 
 <script>
@@ -214,6 +216,11 @@ export default {
         }
     },
     computed: {
+        // MKF refused the design's copy of its core material when it was loaded: the temperature view
+        // computes nothing with it and says so, as the info panels do (Alf, 2026-10-27).
+        refusedCoreMaterial() {
+            return useRefusedCoreMaterialStore().of(this.masStore.$id, this.masStore.mas.magnetic?.core?.functionalDescription?.material);
+        },
         realWindingSetting() {
             return this.$settingsStore?.magneticBuilderSettings?.useRealWindingGeometry === true;
         },
@@ -2150,11 +2157,20 @@ export default {
                          :buttonStyle="$styleStore.magneticBuilder.coilVisualizerButton"
                          :drawSpacer="$styleStore.magneticBuilder.painterDrawSpacer !== undefined ? $styleStore.magneticBuilder.painterDrawSpacer : true"
                          :enableTemperaturePlot="enableTemperaturePlot"
+                         :temperaturePlotWithheld="refusedCoreMaterial != null"
                          @plotModeChange="$emit('plotModeChange', $event)"
                          @swapIncludeFringing="$emit('swapIncludeFringing', $event)"
                         @errorInImage="$emit('errorInImage', $event)"
                         :loadingGif="$settingsStore.loadingGif"
-                    />
+                    >
+                        <template #temperature-withheld>
+                            <RefusedCoreMaterialStatement
+                                v-if="refusedCoreMaterial != null"
+                                :refusal="refusedCoreMaterial"
+                                :dataCy="dataTestLabel + '-TemperatureView-RefusedCoreMaterial'"
+                            />
+                        </template>
+                    </Magnetic2DVisualizer>
                 </div>
 
                 <div class="builder-actions">

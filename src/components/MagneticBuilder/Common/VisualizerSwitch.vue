@@ -2,6 +2,8 @@
 import Magnetic2DVisualizer from '/WebSharedComponents/Common/Magnetic2DVisualizer.vue'
 import Magnetic3DVisualizer from '/WebSharedComponents/Common/Magnetic3DVisualizer.vue'
 import ElementFromList from '/WebSharedComponents/DataInput/ElementFromList.vue'
+import RefusedCoreMaterialStatement from './RefusedCoreMaterialStatement.vue'
+import { useRefusedCoreMaterialStore } from '../../../stores/refusedCoreMaterial'
 </script>
 
 <script>
@@ -70,6 +72,11 @@ export default {
         }
     },
     computed: {
+        // MKF refused the design's copy of its core material when it was loaded: the temperature view
+        // computes nothing with it and says so, as the info panels do (Alf, 2026-10-27).
+        refusedCoreMaterial() {
+            return useRefusedCoreMaterialStore().of(this.masStore.$id, this.masStore.mas.magnetic?.core?.functionalDescription?.material);
+        },
         /**
          * ElementFromList WRITES `modelValue[name]` and then emits `update`, so it
          * needs a real object to write into — a computed would be thrown away and
@@ -192,8 +199,17 @@ export default {
                 :buttonStyle="$styleStore.magneticBuilder.coilVisualizerButton"
                 :drawSpacer="$styleStore.magneticBuilder.painterDrawSpacer !== undefined ? $styleStore.magneticBuilder.painterDrawSpacer : true"
                 :enableTemperaturePlot="enableTemperaturePlot"
+                :temperaturePlotWithheld="refusedCoreMaterial != null"
                 :loadingGif="$settingsStore.loadingGif"
-            />
+            >
+                <template #temperature-withheld>
+                    <RefusedCoreMaterialStatement
+                        v-if="refusedCoreMaterial != null"
+                        :refusal="refusedCoreMaterial"
+                        :dataCy="dataTestLabel + '-TemperatureView-RefusedCoreMaterial'"
+                    />
+                </template>
+            </Magnetic2DVisualizer>
             <Magnetic3DVisualizer
                 v-else-if="canDraw3D"
                 :dataTestLabel="dataTestLabel + '-Magnetic3DVisualizer'"
