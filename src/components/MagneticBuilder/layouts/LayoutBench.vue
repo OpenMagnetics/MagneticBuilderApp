@@ -236,6 +236,11 @@ export default {
             if (kind != null && kind === this.chosenKind) this.chosenKind = null;
         },
     },
+    created() {
+        // The bench lists the families the classic builder still hides but the bench handles (ui, ut, pqi).
+        // Set before the core panels (children, mounted first) list their families.
+        this.taskQueueStore.benchFamiliesShownSet(true);
+    },
     mounted() {
         this.loadOfferedFamilies();
         // Another page of the flow asked for a part (Verify's "Go to").
@@ -261,6 +266,7 @@ export default {
         if (this.completeTimer) clearTimeout(this.completeTimer);
         // Every other layout lists every family.
         this.taskQueueStore.kindShapeFamiliesSet(null);
+        this.taskQueueStore.benchFamiliesShownSet(false);
     },
     methods: {
         async loadOfferedFamilies() {

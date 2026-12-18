@@ -57,7 +57,15 @@ const UI_HIDDEN_SHAPE_FAMILIES = new Set(['pqi', 'ut', 'ui', 'h', 'drumSemishiel
 // a core with no family and no shape, and the custom-shape branch then indexed a key that was
 // never created — "Cannot read properties of undefined (reading 'unshift')", which rejected
 // getCoreShapes entirely and emptied BOTH dropdowns rather than just one.
-function isShapeFamilyHiddenInUi(shapeFamily, currentFamily = null) {
+//
+// The design flow's Build bench also lists ui, ut and pqi, which draw, wind and simulate there (checked
+// 2026-12-19); the classic builder keeps hiding them until the new flow is the default. rod, h and molded
+// have no catalogue shapes and wait for the bench's own configurator of always-custom cores;
+// drumSemishielded waits for its shell (Alf, 2026-12-19). The bench lifts these while it is open
+// (benchFamiliesShown).
+const BENCH_SHOWN_SHAPE_FAMILIES = new Set(['ui', 'ut', 'pqi']);
+function isShapeFamilyHiddenInUi(shapeFamily, currentFamily = null, benchFamiliesShown = false) {
+    if (benchFamiliesShown && BENCH_SHOWN_SHAPE_FAMILIES.has(shapeFamily)) return false;
     if (currentFamily != null && shapeFamily === currentFamily) return false;
     return UI_HIDDEN_SHAPE_FAMILIES.has(shapeFamily);
 }
@@ -266,6 +274,9 @@ export const useTaskQueueStore = defineStore('magneticBuilderTaskQueue', {
         // no kind restricts them (every other layout). Narrows the family and shape lists like the host's
         // restrictedShapeFamilies, and never hides the family of the core being edited.
         kindShapeFamilies: null,
+        // The Build bench of the design flow lists ui, ut and pqi, which the classic builder hides
+        // (BENCH_SHOWN_SHAPE_FAMILIES). Set by the bench while it is open.
+        benchFamiliesShown: false,
         // The part another page of the design flow asked the bench to open (Verify's "Go to", P13), or null.
         benchPartRequest: null,
         _windingBlockTimer: null,
@@ -544,7 +555,7 @@ export const useTaskQueueStore = defineStore('magneticBuilderTaskQueue', {
 
             const coreShapeFamiliesArr = toArray(await mkf.get_supported_core_shape_families());
             for (const shapeFamily of coreShapeFamiliesArr) {
-                if (!isShapeFamilyHiddenInUi(shapeFamily, currentFamily)) {
+                if (!isShapeFamilyHiddenInUi(shapeFamily, currentFamily, this.benchFamiliesShown)) {
                     if (wiringTechnology == null || wiringTechnology?.toLowerCase() === 'wound' || shapeFamily.toLowerCase() !== 't') {
                         if (allowed != null && shapeFamily !== currentFamily &&
                             !allowed.includes(shapeFamily.toLowerCase())) continue;
@@ -593,6 +604,12 @@ export const useTaskQueueStore = defineStore('magneticBuilderTaskQueue', {
 
         // Design-flow P5: narrow the family and shape lists to a kind's families (null lifts it). The core
         // panels listen for this and list their shapes again.
+        // The Build bench shows its extra families (true) while it is open, and hides them again (false).
+        benchFamiliesShownSet(shown) {
+            if (typeof shown !== 'boolean') throw new Error('benchFamiliesShownSet takes a boolean');
+            this.benchFamiliesShown = shown;
+        },
+
         kindShapeFamiliesSet(families) {
             if (families != null && (!Array.isArray(families) || families.some((f) => typeof f !== 'string'))) {
                 throw new Error('The shape families of a kind of magnetic must be a list of family names');
@@ -632,7 +649,7 @@ export const useTaskQueueStore = defineStore('magneticBuilderTaskQueue', {
 
             const coreShapeFamilSubtypesArr = toArray(await mkf.get_shape_family_subtypes(family));
             for (const shapeFamilySubtype of coreShapeFamilSubtypesArr) {
-                if (!isShapeFamilyHiddenInUi(shapeFamilySubtype)) {
+                if (!isShapeFamilyHiddenInUi(shapeFamilySubtype, null, this.benchFamiliesShown)) {
                     availableFamilySubtypes.push(shapeFamilySubtype);
                 }
             }
@@ -683,7 +700,7 @@ export const useTaskQueueStore = defineStore('magneticBuilderTaskQueue', {
 
             const coreShapeFamiliesArr = toArray(await mkf.get_supported_core_shape_families());
             for (const shapeFamily of coreShapeFamiliesArr) {
-                if (!isShapeFamilyHiddenInUi(shapeFamily, currentFamily)) {
+                if (!isShapeFamilyHiddenInUi(shapeFamily, currentFamily, this.benchFamiliesShown)) {
                     // Exclude toroidal cores (T family) when in Planar/Printed mode
                     const isToroidal = shapeFamily.toLowerCase() === 't';
                     const isPlanarMode = mas.inputs.designRequirements.wiringTechnology != null &&
@@ -704,7 +721,7 @@ export const useTaskQueueStore = defineStore('magneticBuilderTaskQueue', {
                 const coreShapeNamesArr = toArray(await mkf.get_available_core_shapes_by_manufacturer(onlyManufacturer));
 
                 coreShapeFamilies.forEach((shapeFamily) => {
-                    if (!isShapeFamilyHiddenInUi(shapeFamily, currentFamily)) {
+                    if (!isShapeFamilyHiddenInUi(shapeFamily, currentFamily, this.benchFamiliesShown)) {
 
 
                         coreShapeNames[shapeFamily] = [];
@@ -725,7 +742,7 @@ export const useTaskQueueStore = defineStore('magneticBuilderTaskQueue', {
             }
             else {
                 for (const shapeFamily of coreShapeFamilies) {
-                    if (!isShapeFamilyHiddenInUi(shapeFamily, currentFamily)) {
+                    if (!isShapeFamilyHiddenInUi(shapeFamily, currentFamily, this.benchFamiliesShown)) {
                         coreShapeNames[shapeFamily] = [];
                         // Pass the family name exactly as get_available_core_shape_families
                         // returned it. The CoreShapeFamily enum is case-sensitive
