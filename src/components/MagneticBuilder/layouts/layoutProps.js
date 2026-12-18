@@ -93,7 +93,12 @@ export const BUILDER_LAYOUT_PROPS = {
         type: Boolean,
         default: false,
     },
+    /** Offer "Pins of the bobbin" in Arrangement; the host opens its pin screen on `editPins` (ABT #3611). */
+    enablePinsScreen: {
+        type: Boolean,
+        default: false,
+    },
 };
 
-/** Events every layout may raise. `customizeCore` opens the advanced core editor. */
-export const BUILDER_LAYOUT_EMITS = ['customizeCore'];
+/** Events every layout may raise. `customizeCore` opens the advanced core editor; `editPins` asks the host for its pin screen. */
+export const BUILDER_LAYOUT_EMITS = ['customizeCore', 'editPins'];

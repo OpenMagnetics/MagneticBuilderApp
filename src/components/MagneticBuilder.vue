@@ -89,7 +89,7 @@ const BUILDER_ACTION_SOURCES = {
 };
 
 export default {
-    emits: ["canContinue"],
+    emits: ["canContinue", "editPins"],
     props: {
         dataTestLabel: {
             type: String,
@@ -129,6 +129,11 @@ export default {
         enableAdvisers: {
             type: Boolean,
             default: true,
+        },
+        // The host has a pin screen and opens it on editPins (ABT #3611).
+        enablePinsScreen: {
+            type: Boolean,
+            default: false,
         },
         enableCoilOptions: {
             type: Boolean,
@@ -257,6 +262,7 @@ export default {
                 enableTemperaturePlot: this.enableTemperaturePlot,
                 showEffectiveParameters: this.showEffectiveParameters,
                 completeCoreOnMaterialChange: this.completeCoreOnMaterialChange,
+                enablePinsScreen: this.enablePinsScreen,
             };
         },
         enableVisualizers() {
@@ -580,6 +586,7 @@ export default {
             :is="layoutComponent"
             v-bind="layoutBindings"
             @customizeCore="customizeCore"
+            @editPins="$emit('editPins')"
         />
     </div>
 </template>

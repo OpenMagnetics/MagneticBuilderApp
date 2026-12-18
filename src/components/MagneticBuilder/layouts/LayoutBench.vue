@@ -481,6 +481,13 @@ export default {
                             @fillingFactorsChanged="fillingFactors = $event"
                         />
                         <p v-else class="bench-note">This builder has no coil editor.</p>
+                        <button
+                            v-if="enablePinsScreen"
+                            type="button"
+                            class="bench-btn"
+                            :data-cy="dataTestLabel + '-Bench-pins-button'"
+                            @click="$emit('editPins')"
+                        >Pins of the bobbin</button>
                     </template>
                 </div>
             </div>
