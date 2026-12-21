@@ -100,7 +100,57 @@ export default {
                     seen.set(key, index);
                 }
             });
+            this.connections.forEach((connection, index) => {
+                if (!this.isJunction(connection)) {
+                    return;
+                }
+                const node = connection.pinName;
+                if (node == null || node === '') {
+                    problems.push(`Terminal ${index + 1} is a junction without a name: name the node it is spliced to (the same name on every end joined there).`);
+                    return;
+                }
+                if (this.bobbinPinNames.includes(node)) {
+                    problems.push(`Junction "${node}" has the name of a bobbin pin; a junction has no terminal, so give its node another name.`);
+                }
+                const nodeUsage = this.junctionUsage.get(node);
+                if (nodeUsage.terminals > 0) {
+                    problems.push(`Junction "${node}" is also the pin of a terminal that is not a junction; every end on a junction node must be of type Junction.`);
+                }
+                if (nodeUsage.junctions < 2) {
+                    problems.push(`Junction "${node}" joins only this end; give the end it is spliced to (on this or another winding) the same name.`);
+                }
+                if (connection.length != null) {
+                    problems.push(`Terminal ${index + 1} is a junction: it has no lead, so its length is not used. Clear it.`);
+                }
+            });
             return problems;
+        },
+        // Per pinName across the whole coil: how many junction ends and how many other connections carry it.
+        junctionUsage() {
+            const usage = new Map();
+            for (const winding of this.masStore.mas.magnetic.coil.functionalDescription) {
+                for (const connection of (Array.isArray(winding.connections) ? winding.connections : [])) {
+                    if (connection.pinName == null || connection.pinName === '') {
+                        continue;
+                    }
+                    const entry = usage.get(connection.pinName) ?? { junctions: 0, terminals: 0 };
+                    if (this.isJunction(connection)) {
+                        entry.junctions += 1;
+                    }
+                    else {
+                        entry.terminals += 1;
+                    }
+                    usage.set(connection.pinName, entry);
+                }
+            }
+            return usage;
+        },
+        // The junction node names already used anywhere in the coil, offered when a junction end is named.
+        junctionNodeNames() {
+            return Array.from(this.junctionUsage.entries()).filter(([, entry]) => entry.junctions > 0).map(([name]) => name).sort();
+        },
+        junctionListId() {
+            return `${this.dataTestLabel}-winding-${this.windingIndex}-junction-nodes`;
         },
         // An unfilled tap is already waiting: a second one would be identical to it.
         hasEmptyTap() {
@@ -148,6 +198,9 @@ export default {
         },
     },
     methods: {
+        isJunction(connection) {
+            return connection.type === ConnectionType.Junction;
+        },
         connectionTypeLabel(type) {
             return CONNECTION_TYPE_LABELS[type] ?? type;
         },
@@ -337,8 +390,19 @@ export default {
                         v-tooltip="'Which end of the winding this terminal takes: start (first turn wound), finish (last turn) or a tap'"
                         @update:model-value="updateConnection(index, 'end', $event)"
                     />
+                    <InputText
+                        v-if="isJunction(connection)"
+                        class="lp-text"
+                        :disabled="readOnly"
+                        :list="junctionListId"
+                        :model-value="connection.pinName ?? ''"
+                        :placeholder="'\u2014'"
+                        :data-cy="dataTestLabel + '-Connection-' + index + '-Pin'"
+                        v-tooltip="'Name of the node this end is spliced to inside the part; every end joined there carries the same name'"
+                        @change="updateConnection(index, 'pinName', $event.target.value.trim())"
+                    />
                     <Select
-                        v-if="hasBobbinPins"
+                        v-else-if="hasBobbinPins"
                         class="lp-select"
                         :style="selectStyle"
                         :placeholder="'\u2014'"
@@ -377,11 +441,11 @@ export default {
                     <InputText
                         class="lp-text"
                         inputmode="decimal"
-                        :disabled="readOnly"
+                        :disabled="readOnly || (isJunction(connection) && connection.length == null)"
                         :model-value="String(leadLengthMm(connection))"
                         :placeholder="'\u2014'"
                         :data-cy="dataTestLabel + '-Connection-' + index + '-Length'"
-                        v-tooltip="'Lead length from the last turn to the terminal, in mm. Leave blank if not known.'"
+                        v-tooltip="isJunction(connection) ? 'A junction has no lead: the end is spliced inside the part' : 'Lead length from the last turn to the terminal, in mm. Leave blank if not known.'"
                         @change="updateLength(index, $event.target.value.trim())"
                     />
                     <button
@@ -396,6 +460,9 @@ export default {
                     <span v-else></span>
                 </div>
             </div>
+            <datalist :id="junctionListId" :data-cy="dataTestLabel + '-JunctionNodes'">
+                <option v-for="name in junctionNodeNames" :key="name" :value="name" />
+            </datalist>
             <div v-for="problem in connectionProblems" :key="problem" class="labelpin-problem" :data-cy="dataTestLabel + '-ConnectionProblem'">{{ problem }}</div>
             <div v-if="lengthError" class="labelpin-problem" :data-cy="dataTestLabel + '-LengthError'">{{ lengthError }}</div>
         </template>
