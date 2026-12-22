@@ -191,6 +191,93 @@ export function findingRows(findings, mas) {
     });
 }
 
+/**
+ * One row per condition (design-flow review 2026-12-22, ABT #3920): the finding rows of the same code become one row that
+ * lists its operating points, [{ code, title, verdict, part, view, statements: [{ operatingPointName, message }] }].
+ * A saturated core's results are outside the model by definition, and MKF says both at the same point: the first's message
+ * says it already ("the results of this operating point are those of a saturated core"), so the second is not repeated.
+ */
+export function conditionRows(rows) {
+    const saturatedPoints = new Set(rows.filter((row) => row.code === 'CORE_SATURATES').map((row) => row.operatingPointName));
+    const conditions = [];
+    for (const row of rows) {
+        if (row.code === 'OUTSIDE_MODEL_VALIDITY' && saturatedPoints.has(row.operatingPointName)) continue;
+        const statement = { operatingPointName: row.operatingPointName, message: row.message };
+        const known = conditions.find((condition) => condition.code === row.code);
+        if (known != null) known.statements.push(statement);
+        else {
+            const { operatingPointName, message, ...condition } = row;
+            conditions.push({ ...condition, statements: [statement] });
+        }
+    }
+    return conditions;
+}
+
+/** What analyze_results checks on every design, listed also when it finds nothing. */
+export const EngineCheck = Object.freeze({
+    Saturation: 'saturation',
+    Fit: 'fit',
+    Temperature: 'temperature',
+});
+
+const ENGINE_CHECKS = Object.freeze([
+    {
+        key: EngineCheck.Saturation, name: 'Flux density', part: BenchPart.Core, unit: 'T', passes: 'The core does not saturate',
+        codes: ['CORE_SATURATES'],
+    },
+    {
+        key: EngineCheck.Fit, name: 'Fit in the window', part: BenchPart.Arrangement, unit: null, passes: 'No turn overlaps another or leaves the window',
+        codes: ['TURNS_OVERLAP', 'TURNS_OUTSIDE_WINDOW', 'TURN_OUTLINES_NOT_EVALUABLE', 'LEAD_COLLIDES_WITH_TURNS', 'LEADS_COLLIDE', 'LEAD_EXIT_CLASHES'],
+    },
+    {
+        key: EngineCheck.Temperature, name: 'Hottest point', part: BenchPart.Windings, unit: '\u00b0C', passes: 'Within the limits the core material and the wires state',
+        codes: ['CORE_TEMPERATURE_ABOVE_LIMIT', 'CORE_TEMPERATURE_LIMIT_NOT_STATED', 'CORE_ABOVE_MATERIAL_DATA_LIMIT', 'WINDING_TEMPERATURE_ABOVE_LIMIT',
+            'WINDING_TEMPERATURE_BEYOND_INSULATION_CLASSES', 'WINDING_TEMPERATURE_LIMIT_NOT_STATED', 'NO_THERMAL_OPERATING_POINT'],
+    },
+]);
+
+/** The highest of a number over every operating point's outputs, or null when one of them does not have it. */
+function highestOver(outputs, read) {
+    const values = (outputs ?? []).map(read);
+    if (values.length === 0 || values.some((value) => typeof value !== 'number')) return null;
+    return Math.max(...values);
+}
+
+/**
+ * The rows of the checks analyze_results made and passed: [{ key, name, part, unit, verdict, value, detail }]. A check that
+ * found something has its condition's row instead. `findings` is null until MKF has answered for this design: no verdict yet.
+ */
+export function engineCheckRows(mas, findings) {
+    const outputs = mas?.outputs ?? [];
+    const values = {
+        [EngineCheck.Saturation]: highestOver(outputs, (output) => {
+            const peak = output?.coreLosses?.magneticFluxDensity?.processed?.peak;
+            return typeof peak === 'number' ? Math.abs(peak) : null;
+        }),
+        [EngineCheck.Fit]: null,
+        [EngineCheck.Temperature]: highestOver(outputs, (output) => output?.temperature?.maximumTemperature),
+    };
+    return ENGINE_CHECKS
+        .filter((check) => !(findings ?? []).some((finding) => check.codes.includes(finding.code)))
+        .map(({ key, name, part, unit, passes }) => {
+            const answered = findings != null && (key === EngineCheck.Fit || values[key] != null);
+            return { key, name, part, unit, value: answered ? values[key] : null, verdict: answered ? Verdict.Pass : Verdict.None, detail: answered ? passes : 'Checked with the next simulation' };
+        });
+}
+
+/**
+ * How far a requirement's value is from its nearest limit, as a share of that limit: { share, side } with side 'minimum' or
+ * 'maximum', negative when the limit is broken; null with no value or no limit. For reading only: the verdict is MKF's.
+ */
+export function marginToLimit(requirement, value) {
+    if (typeof value !== 'number' || requirement == null) return null;
+    const margins = [];
+    if (requirement.minimum > 0) margins.push({ share: value / requirement.minimum - 1, side: 'minimum' });
+    if (requirement.maximum > 0) margins.push({ share: 1 - value / requirement.maximum, side: 'maximum' });
+    if (margins.length === 0) return null;
+    return margins.reduce((nearest, margin) => (margin.share < nearest.share ? margin : nearest));
+}
+
 /** The verdict counts of a set of rows: { pass, thin, fail, model }. */
 export function verdictCounts(rows) {
     const counts = { [Verdict.Pass]: 0, [Verdict.Thin]: 0, [Verdict.Fail]: 0, [Verdict.Model]: 0 };

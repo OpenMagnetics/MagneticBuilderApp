@@ -12,6 +12,7 @@ import WindingStudio from '../WindingStudio/WindingStudio.vue'
 import { wiresEqual } from '../WindingStudio/geometry.js'
 import { toTitleCase, checkAndFixMas, deepCopy, roundWithDecimals, cleanCoil, generateHash, effectiveBobbin } from '/WebSharedComponents/assets/js/utils.js'
 import { reportNotice } from '/WebSharedComponents/assets/js/notices.js'
+import { useCoilRefusalsStore, CoilRefusalSource } from '../../../stores/coilRefusals'
 import { useHistoryStore } from '../../../stores/history'
 import { useTaskQueueStore } from '../../../stores/taskQueue'
 import { useMagneticBuilderSettingsStore } from '../../../stores/magneticBuilderSettings'
@@ -1531,6 +1532,7 @@ export default {
                             this.tryToWind();
                             return;
                         }
+                        useCoilRefusalsStore().accepted(this.masStore.$id, CoilRefusalSource.Wind);
                         this.reportCoilFit(coil);
                         // The wound coil carries the counts it was forced to: the pending one it carried is in the design now.
                         if (this._pendingNumberLayers === windPendingNumberLayers) {
@@ -1560,6 +1562,7 @@ export default {
                     })
                     .catch(error => {
                         console.error(error);
+                        useCoilRefusalsStore().refused(this.masStore.$id, CoilRefusalSource.Wind, error);
                         this.dropRefusedForcedLayers(error, windPendingNumberLayers);
                         this.windEnded();
                     });

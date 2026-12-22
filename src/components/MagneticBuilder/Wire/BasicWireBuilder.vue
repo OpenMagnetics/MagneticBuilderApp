@@ -9,6 +9,8 @@ import { useTaskQueueStore } from '../../../stores/taskQueue'
 
 <script>
 export default {
+    // A <script setup> component is closed to its parent: what the bench's next step asks for is opened here (ABT #3920).
+    expose: ['adviseAllWiresRequested'],
     emits: ['wireUpdated', 'turnsUpdated', 'windingIndexChanged'],
     props: {
         /** The bench, which has no requirements step before it, sets the number of windings here too. */
@@ -161,6 +163,12 @@ export default {
         this.subscriptions.forEach((subscription) => {subscription();})
     },
     methods: {
+        /** Advise all, as its button does; the bench's next step asks for it (ABT #3920). */
+        adviseAllWiresRequested() {
+            const [selector] = [this.$refs.wireSelector].flat().filter(Boolean);
+            if (selector == null) throw new Error('No wire editor is open to advise the wires');
+            selector.adviseAllWiresRequested();
+        },
         turnsUpdated(modifiedWindingIndex) {
             if (!this.blockingRebounds && !this.taskQueueStore.windingIndexChangeBlock) {
                 this.blockingRebounds = true;
@@ -285,6 +293,7 @@ export default {
         <div class="row">
             <div v-for="value, key in masStore.mas.magnetic.coil.functionalDescription" :key="key">
                 <BasicWireSelector
+                    ref="wireSelector"
                     v-if="selectedWindingIndex==key && (masStore.mas.inputs.designRequirements.wiringTechnology == null || masStore.mas.inputs.designRequirements.wiringTechnology.toLowerCase() == 'wound')"
                     :masStore="masStore"
                     :readOnly="readOnly"

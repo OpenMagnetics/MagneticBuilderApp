@@ -34,6 +34,11 @@ export const useSimulationFindingsStore = defineStore("simulationFindings", () =
         return findingsByMas.value[masStoreId] ?? [];
     }
 
+    /** Whether MKF has answered for the stored outputs: an answer without findings is not the same as no answer yet. */
+    function answered(masStoreId) {
+        return masStoreId in findingsByMas.value;
+    }
+
     // MAS store id -> the designSignature its stored outputs were simulated for (design-flow P4/P5: the bench's
     // strip and sheet show outputs only for the design on screen), and how many simulations are on their way.
     const simulatedFor = ref({});
@@ -57,5 +62,5 @@ export const useSimulationFindingsStore = defineStore("simulationFindings", () =
         return (simulating.value[masStoreId] ?? 0) > 0 ? 'simulating' : 'stale';
     }
 
-    return { findingsByMas, set, clear, of, simulatedFor, simulating, simulationStarted, simulationEnded, outputsState };
+    return { findingsByMas, set, clear, of, answered, simulatedFor, simulating, simulationStarted, simulationEnded, outputsState };
 });

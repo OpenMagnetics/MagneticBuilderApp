@@ -28,6 +28,8 @@ import { applyAdvisedCore } from './applyAdvisedCore.js'
 import { shellMaterialIncompleteMessage } from './shellMaterial.js'
 
 export default {
+    // A <script setup> component is closed to its parent: what the bench's next step asks for is opened here (ABT #3920).
+    expose: ['adviseCoreRequested'],
     emits: ['customizeCore', 'gappingUpdated', 'coreProcessed', 'coreProcessingStarted'],
     props: {
         /**

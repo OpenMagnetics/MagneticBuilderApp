@@ -1,10 +1,12 @@
 <script>
 import { useTaskQueueStore } from '../../../stores/taskQueue'
 import { useSimulationFindingsStore } from '../../../stores/simulationFindings'
-import { formatUnit } from '/WebSharedComponents/assets/js/utils.js'
+import { useCoilRefusalsStore } from '../../../stores/coilRefusals'
+import { BenchPart } from './benchStructure.js'
+import { formatUnit, formatTemperature } from '/WebSharedComponents/assets/js/utils.js'
 import { formatInUnitSystem } from '/WebSharedComponents/assets/js/units.js'
 import {
-    Verdict, requirementRows, requirementVerdict, findingRows, checkKey, verdictCounts, groupRows,
+    Verdict, requirementRows, requirementVerdict, findingRows, conditionRows, engineCheckRows, marginToLimit, checkKey, verdictCounts, groupRows,
 } from './specSheet.js'
 
 /**
@@ -17,16 +19,23 @@ const VERDICT_MARKS = Object.freeze({
     [Verdict.Pass]: { icon: 'pi-check-circle', label: 'Passes' },
     [Verdict.Thin]: { icon: 'pi-exclamation-circle', label: 'Passes, close to its limit' },
     [Verdict.Fail]: { icon: 'pi-times-circle', label: 'Fails' },
-    [Verdict.Model]: { icon: 'pi-question-circle', label: 'Outside what the model or the data covers' },
+    [Verdict.Model]: { icon: 'pi-question-circle', label: 'Needs a look: outside what the model or the data covers' },
     [Verdict.None]: { icon: 'pi-minus-circle', label: 'Not checked' },
 });
 
 // The counts shown. THIN is left out until MKF judges it (ABT #2995): a "0 thin" would read as checked.
 const SHOWN_COUNTS = Object.freeze([Verdict.Fail, Verdict.Model, Verdict.Pass]);
 
+// The word beside each count.
+const COUNT_WORDS = Object.freeze({ [Verdict.Fail]: ['fails', 'fail'], [Verdict.Model]: ['needs a look', 'need a look'], [Verdict.Pass]: ['passes', 'pass'] });
+
 const PART_NAMES = Object.freeze({ core: 'core', windings: 'windings', arrangement: 'arrangement' });
 
 function formatQuantity(value, unit) {
+    if (unit === '\u00b0C') {
+        const { label, unit: shownUnit } = formatTemperature(value);
+        return `${label} ${shownUnit}`;
+    }
     if (unit === '') return String(Number(value.toPrecision(4)));
     const shown = (unit === 'm' ? formatInUnitSystem(value, 'm') : null) ?? formatUnit(value, unit);
     return `${shown.label} ${shown.unit}`;
@@ -53,11 +62,14 @@ export default {
         dataTestLabel: { type: String, required: true },
         folded: { type: Boolean, required: true },
     },
-    emits: ['update:folded', 'goTo'],
+    // 'rows': the sheet's rows on every change, [{ id, name, part, view, verdict }]: the bench's next step and ticks follow them.
+    emits: ['update:folded', 'goTo', 'rows'],
     data() {
         return {
             taskQueueStore: useTaskQueueStore(),
             findingsStore: useSimulationFindingsStore(),
+            coilRefusalsStore: useCoilRefusalsStore(),
+            COUNT_WORDS,
             VERDICT_MARKS,
             SHOWN_COUNTS,
             PART_NAMES,
@@ -84,20 +96,43 @@ export default {
                 name: row.name,
                 part: row.part,
                 verdict: requirementVerdict(row, this.checks),
-                detail: this.requirementDetail(row),
+                statements: [{ operatingPointName: null, message: this.requirementDetail(row) }],
                 value: this.requirementValue(row),
             }));
-            const findings = findingRows(this.outputsCurrent ? this.findingsStore.of(this.masStore.$id) : [], this.masStore.mas).map((finding, i) => ({
+            // The coil MKF refused to wind or to draw as it would be wound.
+            const refusals = this.coilRefusalsStore.of(this.masStore.$id).map((refusal) => ({
+                id: `refused-${refusal.source}`,
+                code: refusal.code,
+                name: 'The engine refused this coil',
+                part: BenchPart.Arrangement,
+                verdict: Verdict.Fail,
+                statements: [{ operatingPointName: null, message: refusal.message }],
+                value: '',
+            }));
+            const raw = this.outputsCurrent && this.findingsStore.answered(this.masStore.$id) ? this.findingsStore.of(this.masStore.$id) : null;
+            const findings = conditionRows(findingRows(raw ?? [], this.masStore.mas)).map((finding, i) => ({
                 id: `finding-${i}`,
                 code: finding.code,
-                name: finding.operatingPointName == null ? finding.title : `${finding.title}, ${finding.operatingPointName}`,
+                name: finding.title,
                 part: finding.part,
                 view: finding.view ?? null,
                 verdict: finding.verdict,
-                detail: finding.message,
+                statements: finding.statements,
                 value: '',
             }));
-            return [...findings, ...requirements];
+            const wound = this.masStore.mas?.magnetic?.coil?.turnsDescription != null;
+            const checks = !wound ? [] : engineCheckRows(this.outputsCurrent ? this.masStore.mas : null, raw)
+                // A refused coil has no fit to pass: its own row says why.
+                .filter((check) => refusals.length === 0 || check.part !== BenchPart.Arrangement)
+                .map((check) => ({
+                    id: `check-${check.key}`,
+                    name: check.name,
+                    part: check.part,
+                    verdict: check.verdict,
+                    statements: [{ operatingPointName: null, message: check.detail }],
+                    value: check.value == null ? '' : formatQuantity(check.value, check.unit),
+                }));
+            return [...refusals, ...findings, ...requirements, ...checks];
         },
         groups() {
             return groupRows(this.rows);
@@ -118,6 +153,12 @@ export default {
         },
     },
     watch: {
+        rows: {
+            immediate: true,
+            handler(rows) {
+                this.$emit('rows', rows.map(({ id, name, part, view, verdict }) => ({ id, name, part, view: view ?? null, verdict })));
+            },
+        },
         checkSignature: { handler: 'runChecks', immediate: true },
         dimensionsSignature: { handler: 'fetchDimensions', immediate: true },
     },
@@ -127,7 +168,13 @@ export default {
             if (row.key === 'maximumDimensions') {
                 return `At most ${row.requirement.map((r, i) => `${formatQuantity(r.maximum, 'm')} ${row.axes[i]}`).join(', ')}`;
             }
-            return formatTarget(row.requirement, row.unit);
+            const target = formatTarget(row.requirement, row.unit);
+            const margin = marginToLimit(row.requirement, row.value);
+            if (margin == null) return target;
+            const share = `${Number((Math.abs(margin.share) * 100).toPrecision(2))} %`;
+            const inside = margin.share >= 0;
+            const where = margin.side === 'minimum' ? (inside ? 'above' : 'below') : (inside ? 'below' : 'above');
+            return `${target}; ${share} ${where} its ${margin.side}`;
         },
         requirementValue(row) {
             if (!row.checked) return '';
@@ -189,7 +236,7 @@ export default {
                 :class="'sheet-' + verdict"
                 :title="VERDICT_MARKS[verdict].label"
                 :data-cy="dataTestLabel + '-Bench-SpecSheet-count-' + verdict"
-            ><i class="pi" :class="VERDICT_MARKS[verdict].icon"></i><b>{{ counts[verdict] }}</b><span v-if="!folded"> {{ verdict }}</span></span>
+            ><i class="pi" :class="VERDICT_MARKS[verdict].icon"></i><b>{{ counts[verdict] }}</b><span v-if="!folded"> {{ COUNT_WORDS[verdict][counts[verdict] === 1 ? 0 : 1] }}</span></span>
         </div>
         <span v-if="folded" class="sheet-slim-title">Spec sheet</span>
 
@@ -211,7 +258,11 @@ export default {
                     <i class="pi sheet-mark" :class="[VERDICT_MARKS[row.verdict].icon, 'sheet-' + row.verdict]" :title="VERDICT_MARKS[row.verdict].label"></i>
                     <div class="sheet-text">
                         <div class="sheet-name">{{ row.name }}</div>
-                        <div v-if="row.verdict !== 'pass'" class="sheet-detail">{{ row.detail }}</div>
+                        <!-- One condition, said once: the first operating point in full, the others by name (their text on hover). -->
+                        <div class="sheet-detail"><template v-if="row.statements[0].operatingPointName != null">{{ row.statements[0].operatingPointName }}: </template>{{ row.statements[0].message }}</div>
+                        <div v-if="row.statements.length > 1" class="sheet-detail" :data-cy="dataTestLabel + '-Bench-SpecSheet-also-' + row.id">
+                            Also: <span v-for="(statement, i) in row.statements.slice(1)" :key="i" class="sheet-also" :title="statement.message">{{ statement.operatingPointName ?? statement.message }}</span>
+                        </div>
                     </div>
                     <div class="sheet-value" :data-cy="dataTestLabel + '-Bench-SpecSheet-value-' + row.id">{{ row.value }}</div>
                     <button
@@ -315,6 +366,9 @@ export default {
 .sheet-detail {
     font-size: 0.8rem;
     color: var(--p-gray-500);
+}
+.sheet-also:not(:last-child)::after {
+    content: ", ";
 }
 .sheet-value {
     font-size: 0.9rem;

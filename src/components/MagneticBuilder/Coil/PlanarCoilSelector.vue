@@ -4,6 +4,7 @@ import Dimension from '/WebSharedComponents/DataInput/Dimension.vue'
 import DimensionReadOnly from '/WebSharedComponents/DataInput/DimensionReadOnly.vue'
 import ListOfCharacters from '/WebSharedComponents/DataInput/ListOfCharacters.vue'
 import CoilInfo from './CoilInfo.vue'
+import { useCoilRefusalsStore, CoilRefusalSource } from '../../../stores/coilRefusals'
 import { reportPendingWinds, usePendingWindsStore } from '../../../stores/pendingWinds'
 import BasicCoilFillingFactors from './BasicCoilFillingFactors.vue'
 import PlanarInsulationSelector from './PlanarInsulationSelector.vue'
@@ -304,6 +305,7 @@ export default {
 
                     this.taskQueueStore.windPlanar(inputCoil, stackUp, this.localData.borderToWireDistance, this.localData.clearancePerWinding, this.localData.insulationThicknessPerLayer, this.localData.coreToLayerDistance)
                     .then((coil) => {
+                        useCoilRefusalsStore().accepted(this.masStore.$id, CoilRefusalSource.Wind);
                         this.masStore.mas.magnetic.coil = coil;
                         this.assignLocalData(this.masStore.mas.magnetic);
                         this.historyStore.addToHistory(this.masStore.mas);
@@ -315,6 +317,7 @@ export default {
                     })
                     .catch(error => {
                         this.tryingToSend = false;
+                        useCoilRefusalsStore().refused(this.masStore.$id, CoilRefusalSource.Wind, error);
                         console.error(error);
                     })
                 })

@@ -14,6 +14,7 @@ import Magnetic2DVisualizer from '/WebSharedComponents/Common/Magnetic2DVisualiz
 import Magnetic3DVisualizer from '/WebSharedComponents/Common/Magnetic3DVisualizer.vue'
 import RefusedCoreMaterialStatement from '../Common/RefusedCoreMaterialStatement.vue'
 import { useRefusedCoreMaterialStore } from '../../../stores/refusedCoreMaterial'
+import { useCoilRefusalsStore, CoilRefusalSource } from '../../../stores/coilRefusals'
 </script>
 
 <script>
@@ -22,6 +23,7 @@ import { PLOT_MODES } from '/WebSharedComponents/Common/Magnetic2DVisualizer.vue
 import { benchStructure, BenchPart, BenchView } from './benchStructure.js'
 import { KINDS, MagneticKind, kindOfFamily, kindOfCore } from './magneticKind.js'
 import { focusMode, setFocusMode } from './focusMode.js'
+import { Verdict } from './specSheet.js'
 import { shapeFamilyLabel } from '../Core/CoreShapeSelector.vue'
 import { firstGraphOfDomains } from '../Graphs/graphRegistry.js'
 import { useTaskQueueStore } from '../../../stores/taskQueue'
@@ -93,6 +95,8 @@ export default {
             followedComplete: undefined,
             focusMode,
             sheetFolded: true,
+            // The spec sheet's rows ({ id, name, part, view, verdict }), as it last judged them.
+            sheetRows: [],
             viewOpen: false,
             lookFrom: LOOK_FROM.Section,
             lenses: [PLOT_MODES.BASIC],
@@ -151,6 +155,25 @@ export default {
         settledComplete() {
             return usePendingWindsStore().isPending(this.masStore.$id) ? null : this.complete;
         },
+        /** The spec sheet's failing rows: what the next step and the ticks answer to (ABT #3920). */
+        fails() {
+            return this.sheetRows.filter((row) => row.verdict === Verdict.Fail);
+        },
+        failingParts() {
+            return new Set(this.fails.map((row) => row.part));
+        },
+        coilRefusals() {
+            return useCoilRefusalsStore().of(this.masStore.$id);
+        },
+        /** The open editor's adviser, when the next step is what it does: { text, run }, or null. */
+        suggestion() {
+            if (!this.enableAdvise || this.readOnly || this.structureFolded || this.firstMissing?.part !== this.selectedPart) return null;
+            if (this.taskQueueStore.coreAdviseBusy || this.taskQueueStore.wireAdviseBusy) return null;
+            if (this.selectedPart === BenchPart.Core) return { text: 'Suggest a core', run: () => this.editor('coreEditor').adviseCoreRequested() };
+            const printed = this.masStore.mas?.inputs?.designRequirements?.wiringTechnology?.toLowerCase() === 'printed';
+            if (this.selectedPart === BenchPart.Windings && !printed) return { text: 'Suggest the wires', run: () => this.editor('wireEditor').adviseAllWiresRequested() };
+            return null;
+        },
         firstMissing() {
             return this.structure.find((node) => !node.set) ?? null;
         },
@@ -160,6 +183,12 @@ export default {
                 return { text: `Next: choose a ${KINDS[this.chosenKind].title.toLowerCase()} core`, button: 'Choose the core', part: BenchPart.Core };
             }
             const missing = this.firstMissing;
+            if (missing == null && this.fails.length > 0) {
+                const [first] = this.fails;
+                const text = this.fails.length === 1 ? `Fails: ${first.name}` : `${this.fails.length} things fail, first: ${first.name}`;
+                if (first.part == null) return { text, button: this.sheetFolded ? 'Open the spec sheet' : null, part: null };
+                return { text, button: `Go to ${first.part}`, part: first.part, view: first.view };
+            }
             if (missing == null) {
                 return { text: 'Every part is set. Next: check the spec sheet, then Verify', button: this.sheetFolded ? 'Open the spec sheet' : null, part: null };
             }
@@ -168,7 +197,9 @@ export default {
                 [BenchPart.Windings]: { text: 'Next: choose a wire for every winding', button: 'Choose the wires' },
                 [BenchPart.Arrangement]: { text: 'Next: wind the coil', button: 'Arrange the windings' },
             };
-            return { ...NEXT[missing.part], part: missing.part };
+            const step = { ...NEXT[missing.part], part: missing.part };
+            // Its editor is open already: the button does the step instead of opening what is on screen.
+            return this.suggestion == null ? step : { ...step, button: this.suggestion.text, run: this.suggestion.run };
         },
         /** The families the core editor offers: the kind's, null for no kind, undefined until the engine answered. */
         kindFilter() {
@@ -278,11 +309,25 @@ export default {
             }
         },
         followNextStep() {
-            if (this.nextStep.part != null) this.selectPart(this.nextStep.part);
+            if (this.nextStep.run != null) this.nextStep.run();
+            else if (this.nextStep.part != null) this.goTo(this.nextStep.part, this.nextStep.view ?? null);
             else {
                 this.sheetFolded = false;
                 this.bringIntoView('sheet');
             }
+        },
+        /** A part's editor component; the parts are a v-for, so Vue keeps its refs in a list. */
+        editor(ref) {
+            const [component] = [this.$refs[ref]].flat().filter(Boolean);
+            if (component == null) throw new Error(`The bench has no '${ref}' open`);
+            return component;
+        },
+        /** The engine could not draw the coil's geometry: a verdict on the design, kept until it can. */
+        geometryRefused(message) {
+            if (message) useCoilRefusalsStore().refused(this.masStore.$id, CoilRefusalSource.Drawing, message);
+        },
+        geometryDrawn() {
+            useCoilRefusalsStore().accepted(this.masStore.$id, CoilRefusalSource.Drawing);
         },
         /** On a phone the part or the sheet asked for is further down the page: go there. */
         bringIntoView(ref) {
@@ -414,8 +459,9 @@ export default {
                 <button
                     type="button"
                     class="bench-node"
-                    :class="{ 'bench-node-on': selectedPart === node.part, 'bench-node-missing': !node.set, 'bench-node-done': node.set && selectedPart !== node.part }"
+                    :class="{ 'bench-node-on': selectedPart === node.part, 'bench-node-missing': !node.set, 'bench-node-done': node.set && selectedPart !== node.part && !failingParts.has(node.part), 'bench-node-failing': node.set && failingParts.has(node.part) }"
                     :data-set="node.set"
+                    :data-fails="failingParts.has(node.part)"
                     :data-cy="dataTestLabel + '-Bench-node-' + node.part"
                     :title="structureFolded ? node.title + ': ' + node.lines.join('; ') : null"
                     :aria-expanded="selectedPart === node.part && !structureFolded"
@@ -434,6 +480,7 @@ export default {
                     :data-cy="dataTestLabel + '-Bench-editor-' + node.part"
                 >
                     <BasicCoreSelector
+                        ref="coreEditor"
                         v-if="node.part === BenchPart.Core"
                         :dataTestLabel="dataTestLabel"
                         :masStore="masStore"
@@ -453,6 +500,7 @@ export default {
                         @customizeCore="$emit('customizeCore')"
                     />
                     <BasicWireBuilder
+                        ref="wireEditor"
                         v-else-if="node.part === BenchPart.Windings"
                         :dataTestLabel="dataTestLabel"
                         :masStore="masStore"
@@ -604,6 +652,10 @@ export default {
                         class="bench-drawing"
                         :data-cy="dataTestLabel + '-Bench-drawing-' + mode"
                     >
+                        <!-- The engine refused this coil: said where the drawing would be, not left empty. -->
+                        <p v-if="mode === PLOT_MODES.BASIC && coilRefusals.length > 0" class="bench-refused" role="alert" :data-cy="dataTestLabel + '-Bench-refused'">
+                            The engine refused this coil. {{ coilRefusals[0].message }}
+                        </p>
                         <Magnetic2DVisualizer
                             :dataTestLabel="dataTestLabel + '-Bench-Magnetic2DVisualizer-' + mode"
                             :modelValue="masStore.mas"
@@ -623,6 +675,8 @@ export default {
                             :backgroundColor="'var(--p-dark)'"
                             :textColor="'var(--p-white)'"
                             :loadingGif="$settingsStore.loadingGif"
+                            @errorInImage="mode === PLOT_MODES.BASIC && geometryRefused($event)"
+                            @imageDrawn="mode === PLOT_MODES.BASIC && geometryDrawn()"
                         >
                             <template #temperature-withheld>
                                 <RefusedCoreMaterialStatement
@@ -754,6 +808,7 @@ export default {
         <SpecSheet
             ref="sheet"
             v-model:folded="sheetFolded"
+            @rows="sheetRows = $event"
             :masStore="masStore"
             :operatingPointIndex="operatingPointIndex"
             :dataTestLabel="dataTestLabel"
@@ -992,6 +1047,16 @@ export default {
 }
 .bench-focus .bench-structure:hover .bench-node {
     opacity: 1;
+}
+.bench-node-failing .bench-node-title::after {
+    content: "\00d7";
+    margin-left: 0.45rem;
+    color: var(--p-danger);
+}
+.bench-refused {
+    margin: 0 0 0.5rem;
+    color: var(--p-danger);
+    font-size: 0.9rem;
 }
 .bench-node-missing .bench-node-line {
     color: var(--p-warning);
