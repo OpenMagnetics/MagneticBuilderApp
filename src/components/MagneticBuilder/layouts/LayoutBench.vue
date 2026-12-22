@@ -669,6 +669,7 @@ export default {
                             :plotModeInit="mode"
                             :availablePlotModes="Object.keys(availableLenses)"
                             :wholeSection="true"
+                            :followContainer="true"
                             :includeFringingInit="$stateStore.magnetic2DVisualizerState.includeFringing"
                             :enableTemperaturePlot="enableTemperaturePlot"
                             :temperaturePlotWithheld="refusedCoreMaterial != null"
