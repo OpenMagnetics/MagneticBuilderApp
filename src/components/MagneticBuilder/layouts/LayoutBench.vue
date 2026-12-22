@@ -11,7 +11,7 @@ import ResultsStrip from './ResultsStrip.vue'
 import BenchEngineDrawings, { EngineDrawing } from './BenchEngineDrawings.vue'
 import BenchFitProblems from './BenchFitProblems.vue'
 import Magnetic2DVisualizer from '/WebSharedComponents/Common/Magnetic2DVisualizer.vue'
-import Magnetic3DVisualizer from '/WebSharedComponents/Common/Magnetic3DVisualizer.vue'
+import MagneticPiecesView from './MagneticPiecesView.vue'
 import RefusedCoreMaterialStatement from '../Common/RefusedCoreMaterialStatement.vue'
 import { useRefusedCoreMaterialStore } from '../../../stores/refusedCoreMaterial'
 import { useCoilRefusalsStore, CoilRefusalSource } from '../../../stores/coilRefusals'
@@ -689,17 +689,14 @@ export default {
                     </div>
                 </template>
                 <div v-else class="bench-drawing" :data-cy="dataTestLabel + '-Bench-drawing-solid'">
-                    <Magnetic3DVisualizer
+                    <MagneticPiecesView
                         v-if="masStore.mas?.magnetic?.coil?.turnsDescription != null"
                         :dataTestLabel="dataTestLabel + '-Bench-Magnetic3DVisualizer'"
-                        :magnetic="masStore.mas.magnetic"
+                        :masStore="masStore"
+                        :operatingPointIndex="operatingPointIndex"
                         :forceUpdate="redraw"
-                        :showCore="true"
-                        :showTurns="true"
-                        :showBobbin="true"
-                        :buttonColor="'var(--p-white)'"
                         :loadingGif="$settingsStore.loadingGif"
-                        :backgroundColor="'var(--p-dark)'"
+                        @partSelected="selectPart"
                     />
                     <p v-else class="bench-note" :data-cy="dataTestLabel + '-Bench-no-solid'">
                         The 3D model needs a wound coil. Choose a wire and its turns under Windings and wires.
