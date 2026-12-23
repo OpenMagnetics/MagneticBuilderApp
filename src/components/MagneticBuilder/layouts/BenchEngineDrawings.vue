@@ -81,7 +81,7 @@ export default {
 
 <template>
     <div class="bed" :data-cy="dataTestLabel">
-        <figure v-for="item in items" :key="item.key" class="bed-item" :data-cy="dataTestLabel + '-' + item.key" :data-state="item.state">
+        <figure v-for="item in items" :key="item.key" class="bed-item" :class="`bed-item-${item.key}`" :data-cy="dataTestLabel + '-' + item.key" :data-state="item.state">
             <figcaption>{{ item.title }}</figcaption>
             <div v-if="item.state === 'drawn'" class="bed-svg" v-html="item.svg"></div>
             <p v-else-if="item.state === 'failed'" class="bed-failed" :data-cy="dataTestLabel + '-' + item.key + '-reason'">The engine could not draw it: {{ item.reason }}</p>
@@ -109,17 +109,42 @@ export default {
     color: var(--p-gray-500);
     margin-bottom: 0.25rem;
 }
-/* MKF paints these graphs for a light page (dark text, transparent or white ground): they sit on paper. */
+/* MKF paints these graphs for a light page. Its neutral greys take the page's colours here, by their attribute; the
+   colours that mean something (curves, conduction, ambient) stay the engine's. */
 .bed-svg {
-    background: var(--p-white);
-    border-radius: 4px;
-    padding: 0.5rem;
+    color: var(--p-white);
 }
 .bed-svg :deep(svg) {
     display: block;
     width: 100%;
     height: auto;
     max-height: 34rem;
+}
+.bed-svg :deep(text[fill="#222222"]),
+.bed-svg :deep(text[fill="#333333"]),
+.bed-svg :deep(text[fill="#444444"]),
+.bed-svg :deep(text[fill="#666666"]),
+.bed-svg :deep(text[fill="#000000"]) {
+    fill: currentColor;
+}
+.bed-svg :deep([stroke="#222222"]),
+.bed-svg :deep([stroke="#333333"]),
+.bed-svg :deep([stroke="#444444"]),
+.bed-svg :deep([stroke="#666666"]) {
+    stroke: var(--p-gray-500);
+}
+.bed-svg :deep([stroke="#e4e4e4"]) {
+    stroke: color-mix(in srgb, currentColor 14%, transparent);
+}
+.bed-svg :deep(rect[fill="#ffffff"]) {
+    fill: transparent;
+}
+/* The thermal circuit is a map of many small nodes: as wide as the dock, however tall that makes it. */
+.bed-item-thermalCircuit :deep(svg) {
+    max-height: none;
+}
+.bed-item-thermalCircuit :deep(circle[fill="#ffffff"]) {
+    fill: var(--p-dark);
 }
 .bed-failed {
     color: var(--p-danger);
