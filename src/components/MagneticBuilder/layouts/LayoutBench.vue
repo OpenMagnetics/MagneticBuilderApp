@@ -77,6 +77,8 @@ const DOCK_TABS = {
 export default {
     emits: BUILDER_LAYOUT_EMITS,
     props: { ...BUILDER_LAYOUT_PROPS },
+    // The Numbers tab prints every number with its name in full (DimensionReadOnly).
+    provide: { numbersInFull: true },
     data() {
         return {
             taskQueueStore: useTaskQueueStore(),
@@ -1203,9 +1205,49 @@ export default {
 }
 .bench-numbers {
     display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 0.5rem;
+    grid-template-columns: repeat(auto-fit, minmax(18rem, 1fr));
+    gap: 0.5rem 2rem;
     align-items: start;
+}
+/* The three info panels as one list under three headings: name, symbol, value. */
+.bench-numbers :deep(:is(.coreinfo-panel, .wireinfo-panel, .coilinfo-panel)) {
+    background: none;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+    margin: 0;
+    overflow: visible;
+}
+.bench-numbers :deep(:is(.coreinfo-header, .wireinfo-header, .coilinfo-header)) {
+    background: none;
+    border-bottom: 1px solid var(--p-gray-700);
+    padding: 0.25rem 0;
+}
+.bench-numbers :deep(:is(.coreinfo-header-left, .wireinfo-header-left, .coilinfo-header-left) i) {
+    display: none;
+}
+.bench-numbers :deep(:is(.coreinfo-body, .wireinfo-body, .coilinfo-body)) {
+    padding: 0;
+}
+.bench-numbers :deep(:is(.coreinfo-grid, .wireinfo-grid, .coilinfo-grid)) {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+}
+.bench-numbers :deep(:is(.coreinfo-cell, .wireinfo-cell, .coilinfo-cell)) {
+    border-radius: 0;
+    border-bottom: 1px solid var(--p-gray-800);
+    padding: 0.2rem 0;
+}
+.bench-numbers :deep(:is(.coreinfo-cell, .wireinfo-cell, .coilinfo-cell):not(:has(.dim-ro-row))) {
+    display: none;
+}
+.bench-numbers :deep(.dim-ro-container) {
+    padding: 0 !important;
+}
+.bench-numbers :deep(.dim-ro-value-wrap) {
+    flex: 0 0 6.75rem;
+    width: auto;
+    max-width: none;
 }
 
 .bench-note {

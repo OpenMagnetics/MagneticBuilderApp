@@ -23,6 +23,8 @@ import { currentSignRefusalOf, CurrentSignCalculation } from '/WebSharedComponen
 import * as windingFit from './windingFit.js'
 
 export default {
+    // The bench's Numbers tab: names in full (see DimensionReadOnly).
+    inject: { numbersInFull: { default: false } },
     props: {
         dataTestLabel: {
             type: String,
@@ -624,6 +626,7 @@ export default {
                             v-if="outputsData.windingLosses != null"
                             class="text-left"
                             :name="'P'"
+                            :fullName="'Winding losses'"
                             :subscriptName="'winding'"
                             :unit="'W'"
                             :power="1"
@@ -647,6 +650,7 @@ export default {
                             v-if="shownTotalLosses != null"
                             class="text-left"
                             :name="'P'"
+                            :fullName="'Total losses'"
                             :subscriptName="'total'"
                             :unit="'W'"
                             :power="1"
@@ -670,6 +674,7 @@ export default {
                             v-if="outputsData.ohmicLosses != null"
                             class="text-left"
                             :name="'P'"
+                            :fullName="'DC losses'"
                             :subscriptName="'DC'"
                             :unit="'W'"
                             :power="1"
@@ -693,6 +698,7 @@ export default {
                             v-if="outputsData.acLosses != null"
                             class="text-left"
                             :name="'P'"
+                            :fullName="'AC losses'"
                             :subscriptName="'AC'"
                             :unit="'W'"
                             :power="1"
@@ -715,6 +721,7 @@ export default {
                             v-tooltip="tooltipsMagneticBuilder.areaFillingFactor"
                             class="text-left"
                             :name="'Fill. F'"
+                            :fullName="'Window filled, by area'"
                             :subscriptName="'area'"
                             :unit="'%'"
                             :power="1"
@@ -739,6 +746,7 @@ export default {
                             v-tooltip="tooltipsMagneticBuilder.contiguousFillingFactor"
                             class="text-left"
                             :name="'Fill. F'"
+                            :fullName="`Window filled, by ${contiguousLabel}`"
                             :subscriptName="contiguousLabel"
                             :unit="'%'"
                             :power="1"
@@ -763,6 +771,7 @@ export default {
                             v-tooltip="tooltipsMagneticBuilder.overlappingFillingFactor"
                             class="text-left"
                             :name="'Fill. F'"
+                            :fullName="`Window filled, by ${overlappingLabel}`"
                             :subscriptName="overlappingLabel"
                             :unit="'%'"
                             :power="1"
@@ -793,6 +802,8 @@ export default {
                     {{ windingDoesNotFitMessage }}
                 </label>
 
+                <!-- One winding has no selector to say whose numbers follow. -->
+                <h6 v-if="numbersInFull && masStore.mas.magnetic.coil.functionalDescription.length === 1" class="coilinfo-winding-name">{{ masStore.mas.magnetic.coil.functionalDescription[0].name }}</h6>
                 <div class="coilinfo-winding-bar">
                     <WindingSelector
                         :masStore="masStore"
@@ -810,6 +821,7 @@ export default {
                             v-if="outputsData.ohmicLossesPerWinding != null"
                             class="text-left"
                             :name="'P'"
+                            :fullName="'DC losses'"
                             :subscriptName="'DC'"
                             :unit="'W'"
                             :power="1"
@@ -833,6 +845,7 @@ export default {
                             v-if="outputsData.skinLossesPerWinding != null"
                             class="text-left"
                             :name="'P'"
+                            :fullName="'Skin effect losses'"
                             :subscriptName="'skin'"
                             :unit="'W'"
                             :power="1"
@@ -856,6 +869,7 @@ export default {
                             v-if="outputsData.proximityLossesPerWinding != null"
                             class="text-left"
                             :name="'P'"
+                            :fullName="'Proximity effect losses'"
                             :subscriptName="'prox.'"
                             :unit="'W'"
                             :power="1"
@@ -879,6 +893,7 @@ export default {
                             v-if="outputsData.windingLossesPerWinding != null"
                             class="text-left"
                             :name="'P'"
+                            :fullName="'All losses'"
                             :subscriptName="'winding'"
                             :unit="'W'"
                             :power="1"
@@ -902,6 +917,7 @@ export default {
                             v-if="outputsData.dcResistancePerWinding != null"
                             class="text-left"
                             :name="'R'"
+                            :fullName="'DC resistance'"
                             :subscriptName="'DC'"
                             :unit="'Ω'"
                             :power="1"
@@ -925,6 +941,7 @@ export default {
                             v-if="outputsData.effectiveResistancePerWinding != null"
                             class="text-left"
                             :name="'R'"
+                            :fullName="'Effective resistance'"
                             :subscriptName="'eff'"
                             :unit="'Ω'"
                             :power="1"
@@ -947,6 +964,7 @@ export default {
                             v-tooltip="tooltipsMagneticBuilder.leakageInductanceReflectedToPrimary"
                             class="text-left"
                             :name="'L'"
+                            :fullName="'Leakage inductance, seen from the primary'"
                             :subscriptName="'lk'"
                             :unit="'H'"
                             :power="1"
@@ -974,6 +992,7 @@ export default {
                         v-if="outputsData.windingLosses != null"
                         class="text-left pl-4 pr-4"
                         :name="'Winding losses'"
+                        :fullName="'Winding losses'"
                         :unit="'W'"
                         :power="1"
                         :dataTestLabel="dataTestLabel + '-WindingLosses'"
@@ -1007,6 +1026,7 @@ export default {
                         v-if="shownTotalLosses != null"
                         class="text-left pl-4 pr-4"
                         :name="'Total losses'"
+                        :fullName="'Total losses'"
                         :unit="'W'"
                         :power="1"
                         :dataTestLabel="dataTestLabel + '-TotalLosses'"
@@ -1039,6 +1059,7 @@ export default {
                         v-if="outputsData.leakageInductancePerWinding != null && masStore.mas.magnetic.coil.functionalDescription.length > 1"
                         class="text-left pl-4 pr-4"
                         :name="'Leakage Inductance'"
+                        :fullName="'Leakage inductance, seen from the primary'"
                         :unit="'H'"
                         :power="1"
                         :dataTestLabel="dataTestLabel + '-LeakageInductancePerWinding'"
@@ -1211,5 +1232,14 @@ export default {
 .coilinfo-dimmed {
     opacity: 0.35;
     transition: opacity 0.3s ease;
+}
+
+.coilinfo-winding-name {
+    margin: 0.75rem 0 0;
+    padding-bottom: 0.2rem;
+    font-size: 0.875rem;
+    font-weight: 600;
+    text-align: start;
+    color: var(--p-gray-400);
 }
 </style>
