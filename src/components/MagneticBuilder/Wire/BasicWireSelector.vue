@@ -232,7 +232,7 @@ export default {
                 }
                 // A wire built for another winding (this panel was switched to while it was being
                 // built) is never written here: assignWire commits it to its own winding.
-                if (name == "newWireCreated" && (args[2] == null || args[2] === this.windingIndex)) {
+                if (name == "newWireCreated" && args[2] === this.windingIndex) {
                     if (args[0]) {
                         if (!this.$stateStore.loadingDesign && !this.taskQueueStore.windingIndexChangeBlock) {
                             const newWire = args[1];
@@ -482,7 +482,7 @@ export default {
                         this.masStore.mas.magnetic.coil.functionalDescription[this.windingIndex].wire = newWire;
                         if (!this.taskQueueStore.windingIndexChangeBlock) {
                             this.cleanCoil();
-                            this.taskQueueStore.newWireCreated(true, newWire);
+                            this.taskQueueStore.newWireCreated(true, newWire, this.windingIndex);
                         }
                     }
                     else {
@@ -496,7 +496,7 @@ export default {
                     this.masStore.mas.magnetic.coil.functionalDescription[this.windingIndex].wire = newWire;
                     if (!this.taskQueueStore.windingIndexChangeBlock) {
                         this.cleanCoil();
-                        this.taskQueueStore.newWireCreated(true, newWire);
+                        this.taskQueueStore.newWireCreated(true, newWire, this.windingIndex);
                     }
                 }
             }
@@ -528,7 +528,9 @@ export default {
                 // });
 
                 this.taskQueueStore.adviseAllWires(this.masStore.mas)
-                .then((coil) => {
+                .then(async (coil) => {
+                    // An answer that lands while the windings are being switched waits for it, instead of being dropped (ABT #3861).
+                    await this.taskQueueStore.windingSwitchSettled();
                     this.errorMessage = "";
                     
                     // Always update UI (localData) regardless of block
@@ -563,7 +565,7 @@ export default {
                         this.$stateStore.wire2DVisualizerState.plotCurrentViews = {};
 
                         // Trigger rewinding and resimulation
-                        this.taskQueueStore.newWireCreated(true, coil.functionalDescription[this.windingIndex].wire);
+                        this.taskQueueStore.newWireCreated(true, coil.functionalDescription[this.windingIndex].wire, this.windingIndex);
                     }
                     
                     setTimeout(() => this.loading = false, 100);
@@ -588,7 +590,9 @@ export default {
         adviseWire() {
             if (this.masStore.mas.inputs.operatingPoints.length > 0) {
                 this.taskQueueStore.adviseWire(this.masStore.mas, this.windingIndex)
-                .then((result) => {
+                .then(async (result) => {
+                    // An answer that lands while the windings are being switched waits for it, instead of being dropped (ABT #3861).
+                    await this.taskQueueStore.windingSwitchSettled();
                     if (!result) {
                         this.errorMessage = "The wire adviser found no wire for this winding that fits. Choose a wire by hand.";
                         this.loading = false;
@@ -629,7 +633,7 @@ export default {
                         this.$stateStore.wire2DVisualizerState.plotCurrentViews[this.windingIndex] = null;
 
                         // Trigger rewinding and resimulation
-                        this.taskQueueStore.newWireCreated(true, winding.wire);
+                        this.taskQueueStore.newWireCreated(true, winding.wire, this.windingIndex);
                     }
                     
                     setTimeout(() => this.loading = false, 100);
@@ -681,7 +685,7 @@ export default {
             this.cleanCoil();
             this.$emit("wireUpdated", this.windingIndex);
             this.$stateStore.wire2DVisualizerState.plotCurrentViews[this.windingIndex] = null;
-            this.taskQueueStore.newWireCreated(true, wireObj);
+            this.taskQueueStore.newWireCreated(true, wireObj, this.windingIndex);
         },
     }
 }

@@ -1209,12 +1209,15 @@ export const useTaskQueueStore = defineStore('magneticBuilderTaskQueue', {
                 // CMC topology → force toroidal, no distributed gaps (winding goes around).
                 const isCmc = inputs?.designRequirements?.topology?.toLowerCase() === 'commonmodechoke';
 
+                // Engine settings last until the page is reloaded. The engine offers only toroids for a
+                // common-mode choke by itself; switching the other cores off here left them off for every
+                // later design of the session (ABT #3849).
+                settings["useConcentricCores"] = true;
                 if (isCmc) {
                     settings["coreIncludeDistributedGaps"] = false;
                     settings["coreIncludeMargin"] = true;
                     settings["coreIncludeStacks"] = true;
                     settings["useToroidalCores"] = true;
-                    settings["useConcentricCores"] = false;
                     settings["useOnlyCoresInStock"] = adviserSettings.useOnlyCoresInStock;
                 }
                 else {
@@ -1668,12 +1671,20 @@ export const useTaskQueueStore = defineStore('magneticBuilderTaskQueue', {
                 announce();
                 return;
             }
-            const stop = this.$subscribe(() => {
-                if (!this.windingIndexChangeBlock) {
-                    stop();
-                    announce();
-                }
-            }, { detached: true, flush: 'sync' });
+            this.windingSwitchSettled().then(announce);
+        },
+
+        // Resolves once the winding-switch block is up no longer (at once when there is none).
+        windingSwitchSettled() {
+            if (!this.windingIndexChangeBlock) return Promise.resolve();
+            return new Promise((resolve) => {
+                const stop = this.$subscribe(() => {
+                    if (!this.windingIndexChangeBlock) {
+                        stop();
+                        resolve();
+                    }
+                }, { detached: true, flush: 'sync' });
+            });
         },
 
         async createNewWire(newWireDataDict, oldWire, windingIndex = null) {

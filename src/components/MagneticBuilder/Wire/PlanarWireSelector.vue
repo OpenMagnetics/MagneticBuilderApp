@@ -203,7 +203,7 @@ export default {
                     this.cleanCoil();
                     this.$emit("wireUpdated", this.windingIndex);
                     // Trigger wire data calculation and coil winding
-                    this.taskQueueStore.newWireCreated(true, wire);
+                    this.taskQueueStore.newWireCreated(true, wire, this.windingIndex);
                 }
                 else if (!wireUnchanged) {
                     // Edited just before a switch to another winding: the wire is this
@@ -259,7 +259,9 @@ export default {
             }).then(() => {
 
                 this.taskQueueStore.adviseAllWires(this.masStore.mas)
-                .then((coil) => {
+                .then(async (coil) => {
+                    // An answer that lands while the windings are being switched waits for it, instead of being dropped (ABT #3861).
+                    await this.taskQueueStore.windingSwitchSettled();
                     this.errorMessage = "";
                     if (!this.taskQueueStore.windingIndexChangeBlock) {
                         this.masStore.mas.magnetic.coil = coil;
@@ -271,7 +273,7 @@ export default {
                         setTimeout(() => this.loading = false, 100);
 
                         // Trigger rewinding and resimulation
-                        this.taskQueueStore.newWireCreated(true, coil.functionalDescription[this.windingIndex].wire);
+                        this.taskQueueStore.newWireCreated(true, coil.functionalDescription[this.windingIndex].wire, this.windingIndex);
                     }
 
                 })
@@ -292,7 +294,9 @@ export default {
                 settings["coilMaximumLayersPlanar"] = 24;
             }).then(() => {
                 this.taskQueueStore.adviseWire(this.masStore.mas, this.windingIndex)
-                .then((result) => {
+                .then(async (result) => {
+                    // An answer that lands while the windings are being switched waits for it, instead of being dropped (ABT #3861).
+                    await this.taskQueueStore.windingSwitchSettled();
                     this.errorMessage = "";
                     const winding = result.winding;
                     const coil = result.coil;
@@ -309,7 +313,7 @@ export default {
                         this.$stateStore.wire2DVisualizerState.plotCurrentViews[this.windingIndex] = null;
 
                         // Trigger rewinding and resimulation
-                        this.taskQueueStore.newWireCreated(true, winding.wire);
+                        this.taskQueueStore.newWireCreated(true, winding.wire, this.windingIndex);
                     }
                     
                     setTimeout(() => this.loading = false, 100);
