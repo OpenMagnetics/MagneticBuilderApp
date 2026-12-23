@@ -65,6 +65,7 @@ export const FINDINGS = Object.freeze({
     TURNS_OVERLAP: { title: 'Turns overlap', verdict: Verdict.Fail, part: BenchPart.Arrangement, view: BenchView.FitProblems },
     LEADS_COLLIDE: { title: 'Leads collide', verdict: Verdict.Fail, part: BenchPart.Arrangement, view: BenchView.FitProblems },
     TURNS_OUTSIDE_WINDOW: { title: 'Turns outside the window', verdict: Verdict.Fail, part: BenchPart.Arrangement, view: BenchView.FitProblems },
+    TURN_RIDE_MEETS_CORE: { title: 'Turns pushed into the core', verdict: Verdict.Fail, part: BenchPart.Arrangement, view: BenchView.FitProblems },
     TURN_OUTLINES_NOT_EVALUABLE: { title: 'Turn collisions not checked', verdict: Verdict.Model, part: BenchPart.Arrangement },
     LEAD_EXIT_CLASHES: { title: 'Lead exit clashes', verdict: Verdict.Fail, part: BenchPart.Arrangement, view: BenchView.FitProblems },
     OUTSIDE_MODEL_VALIDITY: { title: 'Result outside the model', verdict: Verdict.Model, part: BenchPart.Core },
@@ -227,7 +228,8 @@ const ENGINE_CHECKS = Object.freeze([
     },
     {
         key: EngineCheck.Fit, name: 'Fit in the window', part: BenchPart.Arrangement, unit: null, passes: 'No turn overlaps another or leaves the window',
-        codes: ['TURNS_OVERLAP', 'TURNS_OUTSIDE_WINDOW', 'TURN_OUTLINES_NOT_EVALUABLE', 'LEAD_COLLIDES_WITH_TURNS', 'LEADS_COLLIDE', 'LEAD_EXIT_CLASHES'],
+        codes: ['TURNS_OVERLAP', 'TURNS_OUTSIDE_WINDOW', 'TURN_OUTLINES_NOT_EVALUABLE', 'LEAD_COLLIDES_WITH_TURNS', 'LEADS_COLLIDE', 'LEAD_EXIT_CLASHES',
+            'TURN_RIDE_MEETS_CORE'],
     },
     {
         key: EngineCheck.Temperature, name: 'Hottest point', part: BenchPart.Windings, unit: '\u00b0C', passes: 'Within the limits the core material and the wires state',
