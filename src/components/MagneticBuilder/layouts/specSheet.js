@@ -293,3 +293,10 @@ export function groupRows(rows) {
         .map((group) => ({ group, title: SHEET_GROUP_TITLES[group], rows: rows.filter((row) => GROUP_OF_VERDICT[row.verdict] === group) }))
         .filter((g) => g.rows.length > 0);
 }
+
+/** What the sheet's failing rows amount to, in a line: null when nothing fails. */
+export function failsSentence(rows) {
+    const fails = rows.filter((row) => row.verdict === Verdict.Fail);
+    if (fails.length === 0) return null;
+    return fails.length === 1 ? `Fails: ${fails[0].name}` : `${fails.length} things fail, first: ${fails[0].name}`;
+}

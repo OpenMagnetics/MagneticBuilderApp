@@ -18,12 +18,13 @@ import { useCoilRefusalsStore, CoilRefusalSource } from '../../../stores/coilRef
 </script>
 
 <script>
+import { escapeCloses } from '/WebSharedComponents/assets/js/escapeCloses.js'
 import { BUILDER_LAYOUT_PROPS, BUILDER_LAYOUT_EMITS } from './layoutProps.js'
 import { PLOT_MODES } from '/WebSharedComponents/Common/Magnetic2DVisualizer.vue'
 import { benchStructure, BenchPart, BenchView } from './benchStructure.js'
 import { KINDS, MagneticKind, kindOfFamily, kindOfCore } from './magneticKind.js'
 import { focusMode, setFocusMode } from './focusMode.js'
-import { Verdict } from './specSheet.js'
+import { Verdict, failsSentence } from './specSheet.js'
 import { shapeFamilyLabel } from '../Core/CoreShapeSelector.vue'
 import { firstGraphOfDomains } from '../Graphs/graphRegistry.js'
 import { useTaskQueueStore } from '../../../stores/taskQueue'
@@ -75,6 +76,7 @@ const DOCK_TABS = {
 };
 
 export default {
+    mixins: [escapeCloses((vm) => vm.viewOpen, (vm) => { vm.viewOpen = false; })],
     emits: BUILDER_LAYOUT_EMITS,
     props: { ...BUILDER_LAYOUT_PROPS },
     // The Numbers tab prints every number with its name in full (DimensionReadOnly).
@@ -187,7 +189,7 @@ export default {
             const missing = this.firstMissing;
             if (missing == null && this.fails.length > 0) {
                 const [first] = this.fails;
-                const text = this.fails.length === 1 ? `Fails: ${first.name}` : `${this.fails.length} things fail, first: ${first.name}`;
+                const text = failsSentence(this.sheetRows);
                 if (first.part == null) return { text, button: this.sheetFolded ? 'Open the spec sheet' : null, part: null };
                 return { text, button: `Go to ${first.part}`, part: first.part, view: first.view };
             }
@@ -208,6 +210,9 @@ export default {
             if (this.kind == null) return null;
             if (this.familiesByKind == null) return undefined;
             return this.familiesByKind[this.kind];
+        },
+        hasCore() {
+            return this.masStore.mas?.magnetic?.core?.processedDescription != null;
         },
         coilIsWound() {
             return this.magneticBuilt && this.masStore.mas?.magnetic?.coil?.turnsDescription != null;
@@ -658,8 +663,12 @@ export default {
                         <p v-if="mode === PLOT_MODES.BASIC && coilRefusals.length > 0" class="bench-refused" role="alert" :data-cy="dataTestLabel + '-Bench-refused'">
                             The engine refused this coil. {{ coilRefusals[0].message }}
                         </p>
+                        <p v-if="mode === PLOT_MODES.BASIC && !hasCore" class="bench-note" :data-cy="dataTestLabel + '-Bench-no-core'">
+                            The core is drawn here once it is chosen, then the coil as it is wound.
+                        </p>
                         <Magnetic2DVisualizer
                             :dataTestLabel="dataTestLabel + '-Bench-Magnetic2DVisualizer-' + mode"
+                            :coreAlone="true"
                             :modelValue="masStore.mas"
                             :forceUpdate="redraw"
                             :operatingPointIndex="operatingPointIndex"
@@ -780,7 +789,9 @@ export default {
                         :domains="null"
                         title="Graphs"
                     />
-                    <p v-else-if="!enableGraphs" class="bench-note">Graphs are off. Turn them on in the builder's Settings.</p>
+                    <p v-else-if="!enableGraphs" class="bench-note">Graphs are off.
+                        <button type="button" class="bench-btn" :data-cy="dataTestLabel + '-Bench-graphs-on'" @click="magneticBuilderSettingsStore.enableGraphs = true">Turn them on</button>
+                    </p>
                     <p v-else class="bench-note">The graphs need a wound coil: a core, a wire and its turns.</p>
                 </div>
 
@@ -903,7 +914,6 @@ export default {
     background: transparent;
     color: var(--p-white);
     border: 0;
-    border-left: 3px solid transparent;
     border-top: 1px solid var(--p-gray-800);
     cursor: pointer;
 }
@@ -915,7 +925,6 @@ export default {
     opacity: 0.55;
 }
 .bench-kind-option-on {
-    border-left-color: var(--p-primary);
     background: rgba(var(--p-primary-rgb), 0.2);
 }
 .bench-kind-option-title {
@@ -987,7 +996,6 @@ export default {
     background: transparent;
     color: inherit;
     border: 0;
-    border-left: 3px solid transparent;
     cursor: pointer;
 }
 .bench-node:hover {
@@ -995,7 +1003,6 @@ export default {
 }
 .bench-node-on {
     background: rgba(var(--p-primary-rgb), 0.2);
-    border-left-color: var(--p-primary);
 }
 .bench-node-title {
     font-weight: 650;
@@ -1063,7 +1070,6 @@ export default {
 }
 
 .bench-editor {
-    border-left: 3px solid var(--p-primary);
     border-bottom: 1px solid var(--p-gray-800);
     padding: 0.4rem 0.5rem 0.6rem;
 }
@@ -1159,6 +1165,33 @@ export default {
 }
 .bench-drawing:last-child {
     border-right: 0;
+}
+/* The editors' own buttons, without the glow and the pulse of the classic page: what is next is said by the bar's line. */
+.bench-editor :deep([class*="-config-header-btn"]) {
+    background: transparent;
+    border: 1px solid var(--p-gray-700) !important;
+    border-radius: 5px;
+    box-shadow: none !important;
+    text-shadow: none !important;
+    animation: none !important;
+    color: var(--p-white) !important;
+}
+/* The editor is part of its row in the structure, not a card inside it. */
+.bench-editor :deep(:is(.core-config-panel, .wire-config-panel, .coil-config-panel)) {
+    background: none;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+    margin: 0;
+}
+.bench-editor :deep(:is(.core-config-header, .wire-config-header, .coil-config-header)) {
+    background: none;
+    border-bottom-color: var(--p-gray-800);
+}
+/* A field's name is read whole. */
+.bench-editor :deep(.dim-label) {
+    white-space: normal;
+    line-height: 1.15;
 }
 /* The drawing is sized to this panel; the visualizer's own cap of half the screen's height is lower, and the
    drawing, centred in it, lost its top behind the bar above. */
@@ -1350,7 +1383,6 @@ export default {
         color: var(--p-white);
     }
     .bench-tab-on {
-        border-left: 3px solid var(--p-primary);
         background: rgba(var(--p-primary-rgb), 0.2);
     }
     .bench-dock-hide {
