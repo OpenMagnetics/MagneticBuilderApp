@@ -39,6 +39,8 @@ export default {
             numberTurns: 1,
             numberParallels: 1,
         };
+        // The values localData was last read from or written to the winding: what differs from them was changed here.
+        const winding = { ...localData };
         const subscriptions = [];
 
         return {
@@ -46,6 +48,7 @@ export default {
             blockingRebounds,
             historyStore,
             localData,
+            winding,
             forceUpdate,
             loading,
             recentChange,
@@ -80,11 +83,8 @@ export default {
                         // panel's previous value, still waiting in tryToAssign's debounce (the
                         // mount-time clamp of 0 turns to 1), must not land over them. The
                         // winding keeps its own parallels.
-                        const winding = {
-                            numberTurns: numberTurns[this.windingIndex],
-                            numberParallels: this.masStore.mas.magnetic.coil.functionalDescription[this.windingIndex].numberParallels,
-                        }
-                        this.assignLocalData(winding);
+                        this.assignLocalData(this.masStore.mas.magnetic.coil.functionalDescription[this.windingIndex]);
+                        this.localData["numberTurns"] = numberTurns[this.windingIndex];
                         this.turnsUpdated();
                     }
                     else {
@@ -154,12 +154,24 @@ export default {
         assignLocalData(winding) {
             this.localData["numberTurns"] = winding.numberTurns;
             this.localData["numberParallels"] = winding.numberParallels;
+            this.winding = { numberTurns: winding.numberTurns, numberParallels: winding.numberParallels };
             this.forceUpdate += 1;
         },
         assignTurns() {
             if (!this.blockingRebounds && !this.taskQueueStore.windingIndexChangeBlock) {
-                this.masStore.mas.magnetic.coil.functionalDescription[this.windingIndex].numberTurns = this.localData["numberTurns"];
-                this.masStore.mas.magnetic.coil.functionalDescription[this.windingIndex].numberParallels = this.localData["numberParallels"];
+                // Only what was changed in this panel is written. The rest is a copy read up to 100 ms ago (as the
+                // panel opened, say), and writing it back undid a change made to the design meanwhile (ABT #4000);
+                // the panel takes the design's value instead.
+                const winding = this.masStore.mas.magnetic.coil.functionalDescription[this.windingIndex];
+                for (const field of ["numberTurns", "numberParallels"]) {
+                    if (this.localData[field] !== this.winding[field]) {
+                        winding[field] = this.localData[field];
+                    }
+                }
+                if (this.localData["numberTurns"] !== winding.numberTurns || this.localData["numberParallels"] !== winding.numberParallels) {
+                    this.assignLocalData(winding);
+                }
+                this.winding = { ...this.localData };
                 this.tryingToAssign = false;
                 this.$emit("turnsUpdated", this.windingIndex);
                 this.taskQueueStore.numberTurnsUpdated(true);
