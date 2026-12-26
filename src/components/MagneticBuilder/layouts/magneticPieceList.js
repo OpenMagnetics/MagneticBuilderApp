@@ -4,6 +4,7 @@
  * be checked without a browser.
  */
 import { BenchPart } from './benchStructure.js'
+import { ownMaterial } from '../Core/ownMaterial.js'
 import { boxOf } from '/WebSharedComponents/assets/js/magneticPieces.js'
 
 export const PieceKind = Object.freeze({
@@ -98,7 +99,7 @@ export function describePiece(piece, magnetic) {
     const nameOf = (value) => (typeof value === 'string' ? value : value?.name ?? null);
     if (piece.kind === PieceKind.Core) {
         const name = piece.side == null ? 'Core' : piece.side === 1 ? 'Core half, top' : 'Core half, bottom';
-        return { name, facts: [[nameOf(core.shape), nameOf(Array.isArray(core.material) ? core.material[0] : core.material)].filter(Boolean).join(', ')] };
+        return { name, facts: [[nameOf(core.shape), nameOf(ownMaterial(core))].filter(Boolean).join(', ')] };
     }
     if (piece.kind === PieceKind.Turn) {
         const { turnsDescription, functionalDescription } = magnetic.coil;

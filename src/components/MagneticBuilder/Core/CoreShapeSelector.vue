@@ -4,18 +4,22 @@ import { useHistoryStore } from '../../../stores/history'
 import { deepCopy } from '/WebSharedComponents/assets/js/utils.js'
 import { tooltipsMagneticBuilder } from '/WebSharedComponents/assets/js/texts.js'
 import CoreShapeTableModal from './CoreShapeTableModal.vue'
+import CoreDimensionsEditor from './CoreDimensionsEditor.vue'
 import { useTaskQueueStore } from '../../../stores/taskQueue'
 import { describeFailure } from '/WebSharedComponents/assets/js/noticeText.js'
 import { reportNotice } from '/WebSharedComponents/assets/js/notices.js'
 </script>
 
 <script>
+import { CONFIGURABLE_SHAPES, configurableFamilyOf, isConfigurableFamily } from './configurableShapes.js'
+
 /**
  * Human label of a MAS core shape family. Planar families are camelCase
  * ("planarE", "planarEL", "planarER"); a plain toUpperCase() makes them an
  * unreadable "PLANARE", so they render as "Planar E" etc.
  */
 export function shapeFamilyLabel(shapeFamily) {
+    if (isConfigurableFamily(shapeFamily) && shapeFamily !== 'h') return CONFIGURABLE_SHAPES[shapeFamily].title;
     return /^planar/i.test(shapeFamily)
         ? 'Planar ' + shapeFamily.slice(6).toUpperCase()
         : shapeFamily.toUpperCase();
@@ -65,7 +69,7 @@ export function buildShapeRow(core) {
 
 
 export default {
-    emits: ["update"],
+    emits: ["update", "draft"],
     props: {
         dataTestLabel: {
             type: String,
@@ -121,6 +125,10 @@ export default {
         }
     },
     computed: {
+        /** The core is given by its dimensions here instead of chosen from a list: on the bench only (ABT #3679). */
+        configured() {
+            return this.taskQueueStore.benchFamiliesShown && isConfigurableFamily(this.localData.shapeFamily);
+        },
         wiringTechnology() {
             return this.masStore.mas?.inputs?.designRequirements?.wiringTechnology;
         }
@@ -188,14 +196,15 @@ export default {
                     this.getShapeNames();
                 }
                 if (name == "coreChangeRefused") {
-                    // The core panel put the previous core back (ABT #2410): show its shape again.
-                    this.assignLocalData(this.masStore.mas.magnetic.core);
+                    // The core panel put the previous core back (ABT #2410): show its shape again. Dimensions being
+                    // typed stay as typed, to be corrected (ABT #3679).
+                    if (!this.configured) this.assignLocalData(this.masStore.mas.magnetic.core);
                 }
                 if (name == "coreShapeProcessed") {
                     if (args[0]) {
                         const shape = args[1];
                         this.localData["shape"] = shape.name;
-                        this.localData["shapeFamily"] = shape.family;
+                        this.localData["shapeFamily"] = this.familyShown(shape);
                     }
                 }
                 if (name == "coreFromShapeProcessed") {
@@ -236,14 +245,23 @@ export default {
                 return false;
             }
         },
+        /** The family a core is listed under: on the bench, the one its dimensions are typed in (ABT #3679). */
+        familyShown(shape) {
+            return (this.taskQueueStore.benchFamiliesShown ? configurableFamilyOf(shape) : null) ?? shape.family;
+        },
         assignLocalData(core) {
             if (typeof(core.functionalDescription.shape) == 'string') {
             }
             else {
                 this.localData["shape"] = deepCopy(core.functionalDescription.shape.name);
-                this.localData["shapeFamily"] = deepCopy(core.functionalDescription.shape.family)
+                this.localData["shapeFamily"] = this.familyShown(core.functionalDescription.shape);
             }
             this.forceUpdate += 1;
+        },
+        /** The bench's kind of magnetic offers only families given by their dimensions. */
+        kindWithoutCatalogue() {
+            const families = this.taskQueueStore.kindShapeFamilies;
+            return families?.length > 0 && families.every(isConfigurableFamily);
         },
         // Every shape of the engine database as table rows. When the engine cannot build them, or
         // a shape it returns lacks a number the table shows, that message is what the table window
@@ -252,6 +270,11 @@ export default {
         // an empty answer, or a shape without its numbers, is reported here.
         async loadAllShapeRows() {
             this.coreShapeTableError = null;
+            // Moulded cores have no catalogue shapes (ABT #3679): there is no table to fill.
+            if (this.kindWithoutCatalogue()) {
+                this.coreShapeData = [];
+                return;
+            }
             let cores;
             try {
                 cores = await this.taskQueueStore.processAllCoresFromShapes();
@@ -259,6 +282,11 @@ export default {
             catch (error) {
                 this.coreShapeData = [];
                 this.coreShapeTableError = describeFailure(error).message;
+                return;
+            }
+            // The kind may have changed while the engine answered.
+            if (this.kindWithoutCatalogue()) {
+                this.coreShapeData = [];
                 return;
             }
             try {
@@ -371,8 +399,18 @@ export default {
                 :valueBgColor="$styleStore.magneticBuilder.inputValueBgColor"
                 :textColor="$styleStore.magneticBuilder.inputTextColor"
             />
+            <CoreDimensionsEditor
+                v-if="configured"
+                class="col-12"
+                :dataTestLabel="dataTestLabel"
+                :masStore="masStore"
+                :family="localData.shapeFamily"
+                :readOnly="readOnly"
+                :reload="forceUpdate"
+                @draft="$emit('draft', $event)"
+            />
             <div
-                v-if="!loading && localData.shapeFamily != null && coreShapeNames[localData.shapeFamily] != null && coreShapeNames[localData.shapeFamily].length > 0"
+                v-else-if="!loading && localData.shapeFamily != null && coreShapeNames[localData.shapeFamily] != null && coreShapeNames[localData.shapeFamily].length > 0"
                 class="core-shape-input-group col-12"
             >
                 <ElementFromList

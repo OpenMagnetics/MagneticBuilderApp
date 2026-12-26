@@ -12,6 +12,8 @@ import BenchEngineDrawings, { EngineDrawing } from './BenchEngineDrawings.vue'
 import BenchFitProblems from './BenchFitProblems.vue'
 import Magnetic2DVisualizer from '/WebSharedComponents/Common/Magnetic2DVisualizer.vue'
 import MagneticPiecesView from './MagneticPiecesView.vue'
+import CoreDimensionLines from './CoreDimensionLines.vue'
+import { configurableFamilyOf } from '../Core/configurableShapes.js'
 import RefusedCoreMaterialStatement from '../Common/RefusedCoreMaterialStatement.vue'
 import { useRefusedCoreMaterialStore } from '../../../stores/refusedCoreMaterial'
 import { useCoilRefusalsStore, CoilRefusalSource } from '../../../stores/coilRefusals'
@@ -109,6 +111,8 @@ export default {
             fillingFactors: null,
             graph: firstGraphOfDomains(['magnetic']),
             redraw: 0,
+            // Bumped each time the engine's geometry drawing is on screen: the dimension lines follow it.
+            geometryDrawings: 0,
             subscriptions: [],
             KINDS,
             // The kinds in the order the Change window lists them.
@@ -148,8 +152,20 @@ export default {
             }
             return byKind;
         },
+        /** A core being given by its dimensions that is not the design's yet (ABT #3679), or null. */
+        coreDraft() {
+            return this.taskQueueStore.coreShapeDraft;
+        },
         structure() {
-            return benchStructure(this.masStore.mas, this.kind);
+            const structure = benchStructure(this.masStore.mas, this.kind);
+            if (this.coreDraft == null) return structure;
+            return structure.map((node) => (node.part === BenchPart.Core ? { ...node, set: false, lines: [`${shapeFamilyLabel(this.coreDraft.family)}, not finished`] } : node));
+        },
+        showsDimensionLines() {
+            return !this.structureFolded && this.selectedPart === BenchPart.Core;
+        },
+        editsCoreDimensions() {
+            return this.showsDimensionLines && configurableFamilyOf(this.masStore.mas.magnetic?.core?.functionalDescription?.shape) != null;
         },
         /** Every part set and the core of the chosen kind. */
         complete() {
@@ -183,6 +199,10 @@ export default {
         },
         /** The one line saying what is left on the bench, and its one main button: { text, button, part }. */
         nextStep() {
+            if (this.coreDraft != null) {
+                const open = !this.structureFolded && this.selectedPart === BenchPart.Core;
+                return { text: 'Next: finish the core', button: open ? null : 'Go to core', part: BenchPart.Core };
+            }
             if (this.chosenKind != null) {
                 return { text: `Next: choose a ${KINDS[this.chosenKind].title.toLowerCase()} core`, button: 'Choose the core', part: BenchPart.Core };
             }
@@ -261,7 +281,8 @@ export default {
                     if (complete !== this.complete) return;
                     this.followedComplete = complete;
                     const wasFolded = this.structureFolded;
-                    this.structureFolded = complete;
+                    // The boxes a core's dimensions are being typed in stay open when the last one completes it (ABT #3679).
+                    this.structureFolded = complete && !(before !== undefined && this.editsCoreDimensions);
                     if (!complete && (before === undefined || wasFolded) && this.firstMissing != null) {
                         this.selectedPart = this.firstMissing.part;
                     }
@@ -305,6 +326,7 @@ export default {
         // Every other layout lists every family.
         this.taskQueueStore.kindShapeFamiliesSet(null);
         this.taskQueueStore.benchFamiliesShownSet(false);
+        this.taskQueueStore.coreShapeDraftSet(null);
     },
     methods: {
         async loadOfferedFamilies() {
@@ -334,6 +356,7 @@ export default {
             if (message) useCoilRefusalsStore().refused(this.masStore.$id, CoilRefusalSource.Drawing, message);
         },
         geometryDrawn() {
+            this.geometryDrawings += 1;
             useCoilRefusalsStore().accepted(this.masStore.$id, CoilRefusalSource.Drawing);
         },
         /** On a phone the part or the sheet asked for is further down the page: go there. */
@@ -651,7 +674,11 @@ export default {
                 </span>
             </div>
 
-            <div class="bench-canvas" :data-cy="dataTestLabel + '-Bench-Canvas'">
+            <div v-if="coreDraft != null" class="bench-canvas" :data-cy="dataTestLabel + '-Bench-CoreDraft'">
+                <p v-if="coreDraft.refusal != null" class="bench-refused bench-draft" role="alert">The engine refused these dimensions. {{ coreDraft.refusal }}</p>
+                <p v-else class="bench-note">The core is drawn here once it is complete. Still missing: {{ coreDraft.missing.join(', ') }}.</p>
+            </div>
+            <div v-show="coreDraft == null" class="bench-canvas" :data-cy="dataTestLabel + '-Bench-Canvas'">
                 <template v-if="lookFrom === LOOK_FROM.Section">
                     <div
                         v-for="mode in shownLenses"
@@ -698,6 +725,12 @@ export default {
                                 />
                             </template>
                         </Magnetic2DVisualizer>
+                        <CoreDimensionLines
+                            v-if="mode === PLOT_MODES.BASIC && showsDimensionLines"
+                            :dataTestLabel="dataTestLabel"
+                            :masStore="masStore"
+                            :drawn="geometryDrawings"
+                        />
                     </div>
                 </template>
                 <div v-else class="bench-drawing" :data-cy="dataTestLabel + '-Bench-drawing-solid'">
@@ -719,6 +752,7 @@ export default {
             <!-- Results: the numbers watched on every change, read only, always under the drawing. -->
             <ResultsStrip
                 v-if="enableSimulation"
+                v-show="coreDraft == null"
                 :masStore="masStore"
                 :operatingPointIndex="operatingPointIndex"
                 :dataTestLabel="dataTestLabel"
@@ -1065,6 +1099,9 @@ export default {
     color: var(--p-danger);
     font-size: 0.9rem;
 }
+.bench-draft {
+    padding: 1.5rem 0.75rem;
+}
 .bench-node-missing .bench-node-line {
     color: var(--p-warning);
 }
@@ -1161,6 +1198,7 @@ export default {
     min-width: 0;
     padding: 0.5rem 0.75rem;
     overflow: auto;
+    position: relative;
     border-right: 1px solid var(--p-gray-800);
 }
 .bench-drawing:last-child {

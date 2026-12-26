@@ -20,12 +20,17 @@ import { tooltipsMagneticBuilder } from '/WebSharedComponents/assets/js/texts.js
 
 <script>
 // Warnings and errors go to the host's log when it has one (notices.js).
+import { describeFailure } from '/WebSharedComponents/assets/js/noticeText.js'
 import { reportNotice, noticesShownInline } from '/WebSharedComponents/assets/js/notices.js'
 import { currentSignRefusalOf, CurrentSignCalculation } from '/WebSharedComponents/assets/js/currentSignRefusal.js'
 // In the plain block, not <script setup>: methods below call it, and an Options
 // API method cannot see a <script setup> binding.
 import { applyAdvisedCore } from './applyAdvisedCore.js'
 import { shellMaterialIncompleteMessage } from './shellMaterial.js'
+import { CONFIGURABLE_SHAPES, configurableFamilyOf } from './configurableShapes.js'
+import { NO_MAGNETIC_MATERIAL, ownMaterial, postMaterialName } from './ownMaterial.js'
+
+const SAME_AS_BODY = 'sameAsBody';
 
 export default {
     // A <script setup> component is closed to its parent: what the bench's next step asks for is opened here (ABT #3920).
@@ -153,6 +158,15 @@ export default {
             // null until read from the engine.
             shellCatalogueMaterialNames: null,
             shellLocalData: { shellMaterial: null },
+            // The core being given by its dimensions while it is not the design's yet (ABT #3679):
+            // { family, missing, shape }, or null.
+            shapeDraft: null,
+            // The draft handed to the engine, kept until the core is accepted: a refusal brings it back.
+            appliedDraft: null,
+            // The catalogue's powder materials, for a moulded body; null until read from the engine.
+            powderMaterialNames: null,
+            postLocalData: { postMaterial: SAME_AS_BODY },
+            postMaterialLabels: { [SAME_AS_BODY]: 'Same as the body', [NO_MAGNETIC_MATERIAL]: 'No magnetic material' },
             updatingLocalData: false,
             _mountTimer: null,
         }
@@ -194,7 +208,7 @@ export default {
         offerableMaterialRows() {
             if (this.coreMaterialSummaryRows == null) return [];
             return this.coreMaterialSummaryRows.filter((row) => {
-                const names = this.coreMaterialNames[row.manufacturer];
+                const names = this.offeredMaterialNames[row.manufacturer];
                 return names != null && names.includes(row.name);
             });
         },
@@ -214,6 +228,34 @@ export default {
                 || (typeof material === 'string' && material === '')
                 || (typeof material === 'object' && (material.name == null || material.name === ''));
             return shapeMissing || materialMissing;
+        },
+        /** The family the core is given by dimensions in (a draft's, or the design's on the bench), or null. */
+        configuredFamily() {
+            if (this.shapeDraft != null) return this.shapeDraft.family;
+            return this.taskQueueStore.benchFamiliesShown ? configurableFamilyOf(this.masStore.mas.magnetic.core?.functionalDescription?.shape) : null;
+        },
+        ownMaterialTitle() {
+            return this.configuredFamily === 'molded' ? 'Body Material' : 'Material';
+        },
+        /** The materials offered: a moulded body is pressed from powder, so only powders are for one. */
+        offeredMaterialNames() {
+            if (this.configuredFamily == null || !CONFIGURABLE_SHAPES[this.configuredFamily].powder) return this.coreMaterialNames;
+            if (this.powderMaterialNames == null) return {};
+            return Object.fromEntries(Object.entries(this.coreMaterialNames)
+                .map(([manufacturer, names]) => [manufacturer, names.filter((name) => this.powderMaterialNames.has(name))])
+                .filter(([, names]) => names.length > 0));
+        },
+        designHasMouldedCore() {
+            return this.shapeDraft == null && this.configuredFamily === 'molded';
+        },
+        designPostMaterial() {
+            return postMaterialName(this.masStore.mas.magnetic.core?.functionalDescription);
+        },
+        /** The body's, none, the powders of the body's manufacturer, and the design's own. */
+        postMaterialOptions() {
+            const options = [SAME_AS_BODY, NO_MAGNETIC_MATERIAL, ...(this.offeredMaterialNames[this.localData.materialManufacturer] ?? [])];
+            if (this.designPostMaterial != null && !options.includes(this.designPostMaterial)) options.push(this.designPostMaterial);
+            return options;
         },
         isSemishieldedDrum() {
             const shape = this.masStore.mas.magnetic.core?.functionalDescription?.shape;
@@ -290,6 +332,22 @@ export default {
                 if (value && this.shellCatalogueMaterialNames == null) {
                     this.loadShellCatalogueMaterials();
                 }
+            },
+        },
+        configuredFamily: {
+            immediate: true,
+            handler(family) {
+                if (family != null && CONFIGURABLE_SHAPES[family].powder) this.loadPowderMaterials();
+            },
+        },
+        coreMaterialNames() {
+            this.powderMaterialNames = null;
+            if (this.configuredFamily != null && CONFIGURABLE_SHAPES[this.configuredFamily].powder) this.loadPowderMaterials();
+        },
+        designPostMaterial: {
+            immediate: true,
+            handler(name) {
+                this.postLocalData.postMaterial = name ?? SAME_AS_BODY;
             },
         },
         shellMaterialName: {
@@ -475,6 +533,7 @@ export default {
         },
         endCoreChange() {
             this.coreChangeSnapshot = null;
+            this.appliedDraft = null;
             if (this.taskQueueStore.coreChangeRefusal !== '') {
                 this.taskQueueStore.coreChangeAccepted();
             }
@@ -497,6 +556,14 @@ export default {
             this.forceUpdate += 1;
             this.$nextTick(() => { this.updatingLocalData = false; });
             this.taskQueueStore.coreChangeRefused(reason);
+            if (this.appliedDraft != null) {
+                // The dimensions stay as typed, with the engine's reason, to be corrected (ABT #3679).
+                this.shapeDraft = this.appliedDraft;
+                this.appliedDraft = null;
+                this.localData.material = this.shapeDraft.material;
+                this.localData.materialManufacturer = this.shapeDraft.materialManufacturer;
+                this.taskQueueStore.coreShapeDraftSet({ family: this.shapeDraft.family, missing: [], refusal: describeFailure(error).message });
+            }
             this.errorMessage = `The core was not changed, the design keeps its previous core: ${reason}`;
         },
         /** The core type MKF builds this core's shape family as (core_type_for_shape_family, ABT #2372). */
@@ -546,10 +613,8 @@ export default {
             }
 
             // A material list ([drum, magnetic-epoxy shell] on a semi-shielded drum) names the core's own
-            // material first; the shell has its own picker.
-            const coreMaterial = Array.isArray(core.functionalDescription.material)
-                ? core.functionalDescription.material[0]
-                : core.functionalDescription.material;
+            // material first; the shell has its own picker. A moulded body's list names its post first (ABT #3679).
+            const coreMaterial = ownMaterial(core.functionalDescription);
             if (typeof(coreMaterial) == 'string') {
                 if (coreMaterial != "") {
                     this.localData["material"] = deepCopy(coreMaterial);
@@ -588,6 +653,88 @@ export default {
                     });
                 }
             }
+        },
+        /** The powders among the listed materials, for a moulded body. */
+        async loadPowderMaterials() {
+            const listed = Object.values(this.coreMaterialNames).flat();
+            if (listed.length === 0) return;   // called again when the materials are listed
+            try {
+                this.powderMaterialNames = new Set(await this.taskQueueStore.getCoreMaterialNamesOfType(listed, 'powder'));
+                this.applyDraft();
+            }
+            catch (error) {
+                this.errorMessage = `The powder materials could not be read from the engine: ${String(error?.message ?? error)}`;
+            }
+        },
+        /**
+         * The core is being given by its dimensions (CoreDimensionsEditor, ABT #3679), or no longer is (null). It
+         * becomes the design's core only when nothing is missing; until then the design keeps the core it has.
+         */
+        shapeDrafted(draft) {
+            const had = this.shapeDraft != null;
+            this.shapeDraft = draft;
+            if (draft != null) {
+                this.applyDraft();
+                return;
+            }
+            this.taskQueueStore.coreShapeDraftSet(null);
+            // The material picked for a core that was given up is not the design's.
+            if (had) this.assignLocalData(this.masStore.mas.magnetic.core);
+        },
+        applyDraft() {
+            const draft = this.shapeDraft;
+            if (draft == null) return;
+            const missing = [...draft.missing];
+            if (CONFIGURABLE_SHAPES[draft.family].powder) {
+                if (this.powderMaterialNames == null) return;   // applied again when they are read
+                // A material carried over from another kind of core is not offered; the moulded design's own is kept, listed or not.
+                const { functionalDescription } = this.masStore.mas.magnetic.core;
+                const own = configurableFamilyOf(functionalDescription.shape) === draft.family ? ownMaterial(functionalDescription) : null;
+                const isOwn = own != null && (typeof own === 'string' ? own : own.name) === this.localData.material;
+                if (this.localData.material != null && !isOwn && !this.powderMaterialNames.has(this.localData.material)) {
+                    this.localData.material = null;
+                    this.localData.materialManufacturer = null;
+                }
+            }
+            if (this.localData.material == null || this.localData.material === '') missing.push(this.ownMaterialTitle);
+            if (missing.length > 0) {
+                this.taskQueueStore.coreShapeDraftSet({ family: draft.family, missing, refusal: null });
+                return;
+            }
+            this.beginCoreChange();
+            this.appliedDraft = { ...draft, material: this.localData.material, materialManufacturer: this.localData.materialManufacturer };
+            this.shapeDraft = null;
+            this.taskQueueStore.coreShapeDraftSet(null);
+            this.changeMadeByUser = true;
+            this.pendingBobbinThickness = null;
+            const mas = deepCopy(this.masStore.mas);
+            const { core } = mas.magnetic;
+            core.name = "Custom";
+            core.processedDescription = null;
+            core.geometricalDescription = null;
+            // The same material keeps the design's own data and a moulded body its post's; another one is named.
+            const current = core.functionalDescription;
+            const own = ownMaterial(current);
+            const sameFamily = configurableFamilyOf(current.shape) === draft.family;
+            const material = (typeof own === 'string' ? own : own?.name) === this.localData.material ? own : this.localData.material;
+            const post = sameFamily && postMaterialName(current) != null ? current.material[0] : null;
+            core.functionalDescription = { ...current, shape: deepCopy(draft.shape), material: post == null ? material : [post, material], numberStacks: 1, gapping: [] };
+            this.taskQueueStore.checkAndFixMas(mas);
+        },
+        /** The post's own powder, none ("air"), or the body's: functionalDescription.material is [post, body] or the body's alone. */
+        postMaterialUpdated(name) {
+            if (name === (this.designPostMaterial ?? SAME_AS_BODY)) return;
+            this.beginCoreChange();
+            const functionalDescription = this.masStore.mas.magnetic.core.functionalDescription;
+            const body = ownMaterial(functionalDescription);
+            functionalDescription.material = name === SAME_AS_BODY ? body : [name, body];
+            this.$emit('coreProcessingStarted');
+            this.taskQueueStore.processCore(this.masStore.mas.magnetic.core).then((core) => {
+                this.masStore.mas.magnetic.core = core;
+                this.endCoreChange();
+                this.$emit('coreProcessed');
+            })
+            .catch((error) => this.refuseCoreChange(error));
         },
         /** The catalogue's magneticEpoxy materials (the engine's material summary), for the shell picker. */
         async loadShellCatalogueMaterials() {
@@ -816,7 +963,7 @@ export default {
         coreMaterialSelected(row) {
             this.localData.materialManufacturer = row.manufacturer;
             this.localData.material = row.name;
-            if (this.localData.shape == '' || this.localData.shape == null) {
+            if (this.shapeDraft == null && (this.localData.shape == '' || this.localData.shape == null)) {
                 // No shape yet: keep the choice; shapeUpdated() completes the core
                 // through checkAndFixMas once a shape is picked.
                 this.masStore.mas.magnetic.core.functionalDescription.material = row.name;
@@ -825,6 +972,11 @@ export default {
             this.materialUpdated(row.name);
         },
         materialUpdated(value) {
+            // The material of a core that is not the design's yet: it goes in with the core's dimensions.
+            if (this.shapeDraft != null) {
+                this.applyDraft();
+                return;
+            }
             this.changeMadeByUser = true;
 
             // Shape picked before any material: shapeUpdated() could only store the shape, so the core still has
@@ -1019,6 +1171,7 @@ export default {
                 </div>
                 <div v-if="!readOnly" class="core-config-header-right">
                     <button
+                        v-if="configuredFamily !== 'molded'"
                         type="button"
                         :data-cy="dataTestLabel + '-Core-ShapeTable-button'"
                         class="core-config-header-btn core-config-header-btn-secondary"
@@ -1091,9 +1244,10 @@ export default {
                             :readOnly="readOnly"
                             :masStore="masStore"
                             @update="coreShapeUpdated"
+                            @draft="shapeDrafted"
                         />
                     </div>
-                    <div v-if="localData.shape != '' && localData.shapeFamily != null && !loading" class="core-config-cell core-config-cell-wide">
+                    <div v-if="(shapeDraft != null || (localData.shape != '' && localData.shapeFamily != null)) && !loading" class="core-config-cell core-config-cell-wide">
                         <ElementFromList
                             v-tooltip="tooltipsMagneticBuilder.coreMaterialManufacturer"
                             :disabled="readOnly"
@@ -1104,7 +1258,7 @@ export default {
                             :titleSameRow="true"
                             :justifyContent="true"
                             v-model="localData"
-                            :options="coreMaterialManufacturers"
+                            :options="configuredFamily === 'molded' ? Object.keys(offeredMaterialNames) : coreMaterialManufacturers"
                             :labelWidthProportionClass="'col-12 md:col-5'"
                             :valueWidthProportionClass="'col-12 md:col-7'"
                             :valueFontSize="$styleStore.magneticBuilder.inputFontSize"
@@ -1115,19 +1269,43 @@ export default {
                         />
                     </div>
 
-                    <div v-if="localData.shape != '' && !loading && localData.materialManufacturer != null && coreMaterialNames[localData.materialManufacturer] != null && coreMaterialNames[localData.materialManufacturer].length > 0" class="core-config-cell core-config-cell-wide">
+                    <div v-if="(shapeDraft != null || localData.shape != '') && !loading && localData.materialManufacturer != null && offeredMaterialNames[localData.materialManufacturer] != null && offeredMaterialNames[localData.materialManufacturer].length > 0" class="core-config-cell core-config-cell-wide">
                         <ElementFromList
                             v-tooltip="tooltipsMagneticBuilder.coreMaterial"
                             :disabled="readOnly"
                             class="text-left"
                             :dataTestLabel="dataTestLabel + '-MaterialNames'"
                             :name="'material'"
+                            :replaceTitle="ownMaterialTitle"
                             :titleSameRow="true"
                             :justifyContent="true"
                             v-model="localData"
                             :optionsToDisable="coreMaterialManufacturers"
-                            :options="coreMaterialNames[localData.materialManufacturer]"
+                            :options="offeredMaterialNames[localData.materialManufacturer]"
                             @update="materialUpdated"
+                            :labelWidthProportionClass="'col-12 md:col-5'"
+                            :valueWidthProportionClass="'col-12 md:col-7'"
+                            :valueFontSize="$styleStore.magneticBuilder.inputFontSize"
+                            :labelFontSize="$styleStore.magneticBuilder.inputTitleFontSize"
+                            :labelBgColor="$styleStore.magneticBuilder.inputLabelBgColor"
+                            :valueBgColor="$styleStore.magneticBuilder.inputValueBgColor"
+                            :textColor="$styleStore.magneticBuilder.inputTextColor"
+                        />
+                    </div>
+                    <div v-if="designHasMouldedCore && !loading" class="core-config-cell core-config-cell-wide">
+                        <ElementFromList
+                            v-tooltip="'Powder of the post inside the coil, when it is not the body\'s. A coil on a plastic post has no magnetic material there'"
+                            :disabled="readOnly"
+                            class="text-left"
+                            :dataTestLabel="dataTestLabel + '-PostMaterialNames'"
+                            :name="'postMaterial'"
+                            :replaceTitle="'Post Material'"
+                            :titleSameRow="true"
+                            :justifyContent="true"
+                            v-model="postLocalData"
+                            :options="postMaterialOptions"
+                            :optionLabels="postMaterialLabels"
+                            @update="postMaterialUpdated"
                             :labelWidthProportionClass="'col-12 md:col-5'"
                             :valueWidthProportionClass="'col-12 md:col-7'"
                             :valueFontSize="$styleStore.magneticBuilder.inputFontSize"
@@ -1206,7 +1384,7 @@ export default {
                             :textColor="$styleStore.magneticBuilder.inputTextColor"
                         />
                     </div>
-                    <div v-if="localData.shape != '' && localData.shapeFamily != null && localData.shape != null && !loading && masStore.mas.magnetic.core.functionalDescription.type == 'twoPieceSet' && masStore.mas.magnetic.core.processedDescription != null" class="core-config-cell core-config-cell-wide core-config-gap-cell">
+                    <div v-if="shapeDraft == null && localData.shape != '' && localData.shapeFamily != null && localData.shape != null && !loading && masStore.mas.magnetic.core.functionalDescription.type == 'twoPieceSet' && masStore.mas.magnetic.core.processedDescription != null" class="core-config-cell core-config-cell-wide core-config-gap-cell">
                         <CoreGappingSelector class="text-left"
                             :disabled="readOnly"
                             :title="'Gap Info: '"
@@ -1258,7 +1436,8 @@ export default {
                     :masStore="masStore"
                     :enableCustomize="enableCustomize"
                     :allowGapAdjust="canAdjustGapToInductance"
-                    :allowTurnsAdjust="canAdjustTurnsToInductance"
+                    :configuredCore="configuredFamily != null"
+                    :allowTurnsAdjust="canAdjustTurnsToInductance && shapeDraft == null"
                     :busy="adjustingToInductance"
                     @customizeCore="$emit('customizeCore')"
                     @loadCore="loadCore"

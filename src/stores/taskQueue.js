@@ -8,6 +8,7 @@ import { unitSystem } from '/WebSharedComponents/assets/js/units.js'
 import { useInventoryStore } from './inventory'
 import { requireAdviserExcitations, requireCoreAdviseMode } from '/WebSharedComponents/assets/js/adviserInputs.js'
 import { describeFailure } from '/WebSharedComponents/assets/js/noticeText.js'
+import { ownMaterialIndex } from '../components/MagneticBuilder/Core/ownMaterial.js'
 import { recordAdviserRun, recordFailureOf, TELEMETRY_ERROR_CODES } from '/WebSharedComponents/assets/js/telemetry.js'
 
 // A wind MKF refused, as an Error whose code is MKF's ErrorCode (e.g. COIL_FORCED_LAYERS_DO_NOT_FIT), or null
@@ -59,11 +60,11 @@ const UI_HIDDEN_SHAPE_FAMILIES = new Set(['pqi', 'ut', 'ui', 'h', 'drumSemishiel
 // getCoreShapes entirely and emptied BOTH dropdowns rather than just one.
 //
 // The design flow's Build bench also lists ui, ut and pqi, which draw, wind and simulate there (checked
-// 2026-12-19); the classic builder keeps hiding them until the new flow is the default. rod, h and molded
-// have no catalogue shapes and wait for the bench's own configurator of always-custom cores;
-// drumSemishielded waits for its shell (Alf, 2026-12-19). The bench lifts these while it is open
-// (benchFamiliesShown).
-const BENCH_SHOWN_SHAPE_FAMILIES = new Set(['ui', 'ut', 'pqi']);
+// 2026-12-19), and rod, h and molded, which have no catalogue shapes and are given by their dimensions in the
+// bench's core part (CoreDimensionsEditor.vue, ABT #3679); the classic builder keeps hiding them until the new
+// flow is the default. drumSemishielded waits for its shell (Alf, 2026-12-19). The bench lifts these while it
+// is open (benchFamiliesShown).
+const BENCH_SHOWN_SHAPE_FAMILIES = new Set(['ui', 'ut', 'pqi', 'rod', 'h', 'molded']);
 function isShapeFamilyHiddenInUi(shapeFamily, currentFamily = null, benchFamiliesShown = false) {
     if (benchFamiliesShown && BENCH_SHOWN_SHAPE_FAMILIES.has(shapeFamily)) return false;
     if (currentFamily != null && shapeFamily === currentFamily) return false;
@@ -277,6 +278,11 @@ export const useTaskQueueStore = defineStore('magneticBuilderTaskQueue', {
         // The Build bench of the design flow lists ui, ut and pqi, which the classic builder hides
         // (BENCH_SHOWN_SHAPE_FAMILIES). Set by the bench while it is open.
         benchFamiliesShown: false,
+        // A core being given by its dimensions (rod, h, molded) that is not the design's yet (ABT #3679), or null:
+        // { family, missing: [names], refusal: the engine's reason or null }. The design keeps its core meanwhile.
+        coreShapeDraft: null,
+        // The letter of the core dimension being typed, highlighted on the drawing, or null.
+        coreDimensionFocused: null,
         // The part another page of the design flow asked the bench to open (Verify's "Go to", P13), or null.
         benchPartRequest: null,
         _windingBlockTimer: null,
@@ -608,6 +614,37 @@ export const useTaskQueueStore = defineStore('magneticBuilderTaskQueue', {
         benchFamiliesShownSet(shown) {
             if (typeof shown !== 'boolean') throw new Error('benchFamiliesShownSet takes a boolean');
             this.benchFamiliesShown = shown;
+        },
+
+        coreShapeDraftSet(draft) {
+            this.coreShapeDraft = draft;
+        },
+
+        coreDimensionFocusedSet(letter) {
+            this.coreDimensionFocused = letter;
+        },
+
+        /** Which of the named core materials are of a MAS material type ("powder", "ferrite", ...), from the engine. */
+        async getCoreMaterialNamesOfType(names, type) {
+            const mkf = await waitForMkf();
+            await mkf.ready;
+            const results = await Promise.all(names.map((name) => mkf.get_material_data(name)));
+            const failed = results.find((result) => result.startsWith('Exception'));
+            if (failed != null) {
+                throw new Error(failed);
+            }
+            return names.filter((name, index) => JSON.parse(results[index]).material === type);
+        },
+
+        /** The letters of the dimensions MKF builds a shape family from. */
+        async getShapeFamilyDimensionLetters(family) {
+            const mkf = await waitForMkf();
+            await mkf.ready;
+            const letters = toArray(await mkf.get_shape_family_dimensions(String(family), ''));
+            if (letters[0]?.startsWith('Exception')) {
+                throw new Error(letters[0]);
+            }
+            return letters;
         },
 
         kindShapeFamiliesSet(families) {
@@ -1017,10 +1054,12 @@ export const useTaskQueueStore = defineStore('magneticBuilderTaskQueue', {
         },
 
         async changeCoreMaterial(materialName, core) {
-            // A material list ([drum, magnetic-epoxy shell] on a semi-shielded drum, ABT #2410): the
-            // change is to the core's own material, its first entry; the other pieces keep theirs.
+            // A material list ([drum, magnetic-epoxy shell] on a semi-shielded drum, ABT #2410; [post, body]
+            // on a moulded one, ABT #3679): the change is to the core's own material; the other pieces keep theirs.
             if (Array.isArray(core.functionalDescription.material)) {
-                core.functionalDescription.material = [materialName, ...core.functionalDescription.material.slice(1)];
+                core.functionalDescription.material = ownMaterialIndex(core.functionalDescription) === 1
+                    ? [core.functionalDescription.material[0], materialName]
+                    : [materialName, ...core.functionalDescription.material.slice(1)];
             }
             else {
                 core.functionalDescription.material = materialName;
@@ -1049,7 +1088,9 @@ export const useTaskQueueStore = defineStore('magneticBuilderTaskQueue', {
             await mkf.ready;
 
             let bobbinResult = "";
-            if (wiringTechnology?.toLowerCase() === "printed") {
+            // A rod is wound directly on the core, as MKF's magnetic_autocomplete does for every open core (ABT #3679).
+            // Drums and moulded bodies get no former from MKF either way.
+            if (wiringTechnology?.toLowerCase() === "printed" || core.functionalDescription.shape.family === "rod") {
                 bobbinResult = await mkf.create_simple_bobbin_from_core_with_custom_thickness(JSON.stringify(core), 0);
             }
             else {

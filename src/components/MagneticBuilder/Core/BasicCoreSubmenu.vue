@@ -29,6 +29,11 @@ export default {
             type: Boolean,
             default: false,
         },
+        /** The core is given by its dimensions in the core part (rod, h, molded): no Customize window, and no gap to set. */
+        configuredCore: {
+            type: Boolean,
+            default: false,
+        },
         allowTurnsAdjust: {
             type: Boolean,
             default: false,
@@ -74,6 +79,7 @@ export default {
 <template>
     <div class="mb-submenu">
         <button
+            v-if="!configuredCore"
             :disabled="customizationDisabled"
             :data-cy="dataTestLabel + '-Core-Customize-button'"
             class="mb-btn mb-btn-outline"
@@ -82,6 +88,7 @@ export default {
             <i class="pi pi-sliders-h mr-2"></i>Customize
         </button>
         <button
+            v-if="!configuredCore"
             :disabled="!allowGapAdjust || busy"
             :data-cy="dataTestLabel + '-Core-GapToInductance-button'"
             class="mb-btn mb-btn-outline"

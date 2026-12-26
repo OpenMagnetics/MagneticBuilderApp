@@ -7,6 +7,7 @@
  * of magnetic (magneticKind.js) names the parts and says whether the core states a gap.
  */
 import { KINDS, NO_KIND_PARTS } from './magneticKind.js'
+import { ownMaterial } from '../Core/ownMaterial.js'
 
 /** The parts the bench shows, in order. Each has its editor in the layout. */
 export const BenchPart = Object.freeze({
@@ -55,7 +56,7 @@ export function coreSummary(mas, showsGap) {
     const core = mas?.magnetic?.core?.functionalDescription;
     const shape = chosenName(core?.shape);
     if (shape == null) return { set: false, lines: ['not set'] };
-    const material = chosenName(Array.isArray(core.material) ? core.material[0] : core.material);
+    const material = chosenName(ownMaterial(core));
     const stacks = core.numberStacks ?? 1;
     const lines = [`${shape}, ${material ?? 'no material'}${stacks > 1 ? `, ${stacks} stacks` : ''}`];
     const gap = showsGap ? gapSummary(core.gapping) : null;
