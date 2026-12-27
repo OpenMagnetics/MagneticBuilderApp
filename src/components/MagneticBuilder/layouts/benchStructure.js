@@ -64,13 +64,26 @@ export function coreSummary(mas, showsGap) {
     return { set: material != null, lines };
 }
 
+/** A wire that is not a catalogue one, by its dimensions: "litz 8 x 0.1 mm", "rectangular 2 x 1 mm". */
+function wireByDimensions(wire) {
+    const nominal = (dimension) => dimension?.nominal ?? dimension ?? null;
+    if (wire.type === 'litz') {
+        const strand = typeof wire.strand === 'string' ? wire.strand : wire.strand?.standardName ?? null;
+        return strand == null ? 'litz wire' : `litz ${wire.numberConductors} x ${strand}`;
+    }
+    if (wire.type === 'round') return wire.standardName == null ? 'round wire' : `round ${wire.standardName}`;
+    const width = nominal(wire.conductingWidth);
+    const height = nominal(wire.conductingHeight);
+    return typeof width !== 'number' || typeof height !== 'number' ? `${wire.type} wire` : `${wire.type} ${Number((width * 1000).toPrecision(3))} x ${mm(height)}`;
+}
+
 /** One entry per winding: its name, turns and parallels, and its wire. */
 export function windingSummaries(mas) {
     const windings = mas?.magnetic?.coil?.functionalDescription;
     if (!Array.isArray(windings) || windings.length === 0) return [];
     return windings.map((winding, index) => {
         const wire = winding.wire;
-        const wireName = chosenName(wire) ?? (wire != null && typeof wire === 'object' && wire.type ? `${wire.type} wire` : null);
+        const wireName = chosenName(wire) ?? (wire != null && typeof wire === 'object' && wire.type ? wireByDimensions(wire) : null);
         return {
             index,
             name: winding.name ?? `Winding ${index + 1}`,

@@ -12,12 +12,12 @@
  * the findings and the box, so the cells can be checked without a browser.
  */
 import { describeCoreHold } from '../coreHold.js'
-import { formatTemperature } from '/WebSharedComponents/assets/js/utils.js'
 
 /** The cells of the strip, in the order they are shown. */
 export const ResultCell = Object.freeze({
     MagnetizingInductance: 'magnetizingInductance',
     LeakageInductance: 'leakageInductance',
+    PeakFluxDensity: 'peakFluxDensity',
     CoreLosses: 'coreLosses',
     WindingLosses: 'windingLosses',
     TotalLosses: 'totalLosses',
@@ -28,6 +28,7 @@ export const ResultCell = Object.freeze({
 /** The quantity a cell holds, which decides how it is written. */
 export const ResultQuantity = Object.freeze({
     Inductance: 'inductance',
+    FluxDensity: 'fluxDensity',
     Power: 'power',
     // W/cm³, as Marina asked for it.
     PowerDensity: 'powerDensity',
@@ -37,6 +38,7 @@ export const ResultQuantity = Object.freeze({
 const TITLES = Object.freeze({
     [ResultCell.MagnetizingInductance]: 'Magnetizing inductance',
     [ResultCell.LeakageInductance]: 'Leakage inductance',
+    [ResultCell.PeakFluxDensity]: 'Peak flux density',
     [ResultCell.CoreLosses]: 'Core losses',
     [ResultCell.WindingLosses]: 'Winding losses',
     [ResultCell.TotalLosses]: 'Total losses',
@@ -47,6 +49,7 @@ const TITLES = Object.freeze({
 // MKF's findings that put a cell in the danger colour (ResultsAnalyzer's ResultFindingCode).
 const DANGER_FINDINGS = Object.freeze({
     [ResultCell.MagnetizingInductance]: ['CORE_SATURATES'],
+    [ResultCell.PeakFluxDensity]: ['CORE_SATURATES'],
     [ResultCell.CoreLosses]: ['CORE_SATURATES'],
     [ResultCell.WindingLosses]: ['WINDING_TEMPERATURE_BEYOND_INSULATION_CLASSES'],
     [ResultCell.TotalLosses]: ['CORE_SATURATES', 'WINDING_TEMPERATURE_BEYOND_INSULATION_CLASSES'],
@@ -60,12 +63,11 @@ function nominalOf(dimension, what) {
     return dimension.nominal;
 }
 
-/** The hottest point's note: the ambient it was computed with, which the operating point always states. */
-function ambientNote(mas, operatingPointIndex) {
+/** The ambient the hottest point was computed with, which the operating point always states. */
+function ambientOf(mas, operatingPointIndex) {
     const ambient = mas.inputs?.operatingPoints?.[operatingPointIndex]?.conditions?.ambientTemperature;
     if (typeof ambient !== 'number') throw new Error(`Operating point ${operatingPointIndex + 1} states no ambient temperature`);
-    const shown = formatTemperature(ambient);
-    return `The hottest point of the part, in ${shown.label} ${shown.unit} ambient`;
+    return ambient;
 }
 
 function sum(values) {
@@ -81,16 +83,17 @@ function windingLossesOf(element, name) {
 }
 
 /**
- * The cells: [{ key, title, quantity, value, parts, note, danger }]. `value` is the number in SI (null
+ * The cells: [{ key, title, quantity, value, parts, note, ambient, danger }]. `value` is the number in SI (null
  * when there is none yet), `parts` the split shown on hover ([{ name, value }], same quantity), `note`
- * a sentence shown on hover, `danger` the reason the value is in the danger colour (null when it is not).
+ * a sentence shown on hover, `ambient` the ambient (°C) a temperature is told apart from its rise with, `danger` the reason the value is in the danger colour (null when it is not).
  *
  * `findings` are MKF's findings on the last simulation; `maximumDimensions` MKF's box of the finished part,
  * [width, height, depth] in m (null until known). `outputsState` says whether mas.outputs are this design's
  * ('current'), an earlier state's with a new simulation on its way ('simulating', shown dimmed by the
- * caller) or an earlier state's with none coming ('stale': nothing is shown).
+ * caller) or an earlier state's with none coming ('stale': nothing is shown). `lossesBeforeHold` are the core losses, in
+ * W, just before MKF held the core (the simulation says so by a finding, without them); null until known.
  */
-export function resultCells(mas, operatingPointIndex, findings, maximumDimensions, outputsState) {
+export function resultCells(mas, operatingPointIndex, findings, maximumDimensions, outputsState, lossesBeforeHold = null) {
     if (!['current', 'simulating', 'stale'].includes(outputsState)) throw new Error(`Unknown outputs state '${outputsState}'`);
     const outputs = outputsState === 'stale' ? null : mas?.outputs?.[operatingPointIndex] ?? null;
     // Findings are on the simulation they came with: only a current one marks a cell.
@@ -99,7 +102,7 @@ export function resultCells(mas, operatingPointIndex, findings, maximumDimension
     const here = (findings ?? []).filter((f) => f.operatingPointIndex == null || f.operatingPointIndex === operatingPointIndex);
     const dangerOf = (key) => here.find((f) => (DANGER_FINDINGS[key] ?? []).includes(f.code))?.message ?? null;
     const cell = (key, quantity, value, extra = {}) => ({
-        key, title: TITLES[key], quantity, value, parts: [], note: null, danger: value == null ? null : dangerOf(key), ...extra,
+        key, title: TITLES[key], quantity, value, parts: [], note: null, ambient: null, danger: value == null ? null : dangerOf(key), ...extra,
     });
 
     const cells = [];
@@ -123,7 +126,20 @@ export function resultCells(mas, operatingPointIndex, findings, maximumDimension
     }
 
     const coreLosses = outputs?.coreLosses ?? null;
-    const hold = describeCoreHold(coreLosses);
+    // The engine says that it held the core with the losses, or, for a simulation, by a finding on it.
+    const heldFinding = here.find((f) => f.code === 'CORE_ABOVE_MATERIAL_DATA_LIMIT') ?? null;
+    const hold = describeCoreHold(coreLosses) ?? (heldFinding == null ? null : { full: heldFinding.message, lossesBeforeHold });
+    // On a held core the flux is computed on a core that has lost its permeability, far below the design's: not shown.
+    let peak = null;
+    if (coreLosses != null && hold == null) {
+        peak = coreLosses.magneticFluxDensity?.processed?.peak;
+        if (typeof peak !== 'number') throw new Error('The engine\'s core losses have no peak flux density');
+    }
+    const peakCell = cell(ResultCell.PeakFluxDensity, ResultQuantity.FluxDensity, peak, {
+        note: peak == null ? null : 'In the core, the bias of a direct current included',
+    });
+    if (hold != null) peakCell.danger = hold.full;
+    cells.push(peakCell);
     let core = null;
     if (hold != null) core = hold.lossesBeforeHold;
     else if (coreLosses != null) {
@@ -173,7 +189,8 @@ export function resultCells(mas, operatingPointIndex, findings, maximumDimension
     const temperature = outputs?.temperature ?? null;
     if (temperature != null && typeof temperature.maximumTemperature !== 'number') throw new Error('The engine\'s temperature has no maximum');
     const hottestCell = cell(ResultCell.HottestPoint, ResultQuantity.Temperature, temperature?.maximumTemperature ?? null, {
-        note: temperature == null ? null : ambientNote(mas, operatingPointIndex),
+        note: temperature == null ? null : 'The temperature of the hottest point of the part: the ambient plus its rise',
+        ambient: temperature == null ? null : ambientOf(mas, operatingPointIndex),
     });
     if (hold != null && hottestCell.value != null) hottestCell.danger = hold.full;
     cells.push(hottestCell);

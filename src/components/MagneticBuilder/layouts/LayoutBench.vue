@@ -97,6 +97,10 @@ export default {
             // Folded when every part is set, open on the first missing part otherwise (P7); a fold the user
             // chooses holds until the design goes from complete to incomplete or back.
             structureFolded: false,
+            // The user is working in the structure (pressed a part or an editor of a finished design): it
+            // no longer folds by itself, because every wind of a design being tuned completes it again (George,
+            // 2026-12-26). Folding it by hand ends this.
+            structureHeldOpen: false,
             // The completeness the fold last followed; undefined until it has followed one.
             followedComplete: undefined,
             focusMode,
@@ -249,9 +253,22 @@ export default {
                 return true;
             }));
         },
+        /** The numbers of the part being edited come first, next to its editor (George, 2026-12-26). */
+        numbersOrder() {
+            const order = {
+                [BenchPart.Core]: ['core', 'coil', 'wire'],
+                [BenchPart.Windings]: ['coil', 'wire', 'core'],
+                [BenchPart.Arrangement]: ['coil', 'wire', 'core'],
+            }[this.structureFolded ? BenchPart.Core : this.selectedPart];
+            return Object.fromEntries(order.map((panel, index) => [panel, { order: index }]));
+        },
         shownLenses() {
             const shown = this.lenses.filter((mode) => mode in this.availableLenses);
             return shown.length > 0 ? shown : [PLOT_MODES.BASIC];
+        },
+        /** Whether the geometry's section is the drawing on the canvas. */
+        showsGeometry() {
+            return this.lookFrom === LOOK_FROM.Section && this.shownLenses.includes(PLOT_MODES.BASIC);
         },
         viewSummary() {
             if (this.lookFrom === LOOK_FROM.Solid) return '3D model';
@@ -282,7 +299,7 @@ export default {
                     this.followedComplete = complete;
                     const wasFolded = this.structureFolded;
                     // The boxes a core's dimensions are being typed in stay open when the last one completes it (ABT #3679).
-                    this.structureFolded = complete && !(before !== undefined && this.editsCoreDimensions);
+                    this.structureFolded = complete && !this.structureHeldOpen && !(before !== undefined && this.editsCoreDimensions);
                     if (!complete && (before === undefined || wasFolded) && this.firstMissing != null) {
                         this.selectedPart = this.firstMissing.part;
                     }
@@ -313,6 +330,8 @@ export default {
         // last redraw having come with the core, before there were turns to draw.
         const REDRAW_ON = ['magneticBuilderReady', 'masAutocompleted', 'coreProcessed', 'wound', 'planarWound'];
         this.subscriptions.push(this.taskQueueStore.$onAction(({ name, args, after }) => {
+            // Said as the wind ends, before Coil Info asks for its simulation.
+            if (['wound', 'planarWound'].includes(name) && args[0] !== false && this.showsGeometry) this.taskQueueStore.coilDrawingDue(true);
             after(() => {
                 if (REDRAW_ON.includes(name) && args[0] !== false) {
                     this.redraw += 1;
@@ -327,6 +346,7 @@ export default {
         this.taskQueueStore.kindShapeFamiliesSet(null);
         this.taskQueueStore.benchFamiliesShownSet(false);
         this.taskQueueStore.coreShapeDraftSet(null);
+        this.taskQueueStore.coilDrawingDue(false);
     },
     methods: {
         async loadOfferedFamilies() {
@@ -353,10 +373,12 @@ export default {
         },
         /** The engine could not draw the coil's geometry: a verdict on the design, kept until it can. */
         geometryRefused(message) {
+            this.taskQueueStore.coilDrawingDue(false);
             if (message) useCoilRefusalsStore().refused(this.masStore.$id, CoilRefusalSource.Drawing, message);
         },
         geometryDrawn() {
             this.geometryDrawings += 1;
+            this.taskQueueStore.coilDrawingDue(false);
             useCoilRefusalsStore().accepted(this.masStore.$id, CoilRefusalSource.Drawing);
         },
         /** On a phone the part or the sheet asked for is further down the page: go there. */
@@ -369,7 +391,7 @@ export default {
         },
         /** Pressing a part opens it; on a phone, pressing the open one closes it, as its line opens in place. */
         pressPart(part) {
-            if (onPhone() && !this.structureFolded && this.selectedPart === part) this.structureFolded = true;
+            if (onPhone() && !this.structureFolded && this.selectedPart === part) this.pressFold();
             else this.selectPart(part);
         },
         toggleFocusMode() {
@@ -388,6 +410,15 @@ export default {
         selectPart(part) {
             this.selectedPart = part;
             this.structureFolded = false;
+            this.holdStructureOpen();
+        },
+        pressFold() {
+            this.structureFolded = !this.structureFolded;
+            if (this.structureFolded) this.structureHeldOpen = false;
+        },
+        /** The user works on a part of a finished design: its editor stays. */
+        holdStructureOpen() {
+            if (this.complete) this.structureHeldOpen = true;
         },
         /** A finding's "Go to": its part, and the view that shows the problem (the fit problems, on the geometry). */
         goTo(part, view) {
@@ -462,7 +493,7 @@ export default {
                     :data-cy="dataTestLabel + '-Bench-Structure-fold'"
                     :title="structureFolded ? 'Open the structure' : 'Fold the structure'"
                     :aria-expanded="!structureFolded"
-                    @click="structureFolded = !structureFolded"
+                    @click="pressFold"
                 >
                     <i class="pi" :class="structureFolded ? 'pi-angle-double-right' : 'pi-angle-double-left'"></i>
                 </button>
@@ -507,6 +538,8 @@ export default {
                 <div
                     v-show="selectedPart === node.part && !structureFolded"
                     class="bench-editor"
+                    @pointerdown.capture="holdStructureOpen"
+                    @keydown.capture="holdStructureOpen"
                     :data-cy="dataTestLabel + '-Bench-editor-' + node.part"
                 >
                     <BasicCoreSelector
@@ -786,6 +819,7 @@ export default {
                 <div v-show="dockTab === 'numbers'" class="bench-dock-body bench-numbers" :data-cy="dataTestLabel + '-Bench-Dock-numbers'">
                     <template v-if="enableSimulation">
                         <CoreInfo
+                            :style="numbersOrder.core"
                             :dataTestLabel="dataTestLabel + '-CoreInfo'"
                             :advancedMode="$settingsStore.magneticBuilderSettings.advancedMode"
                             :masStore="masStore"
@@ -793,6 +827,7 @@ export default {
                             :enableAutoSimulation="enableAutoSimulation"
                         />
                         <WireInfo
+                            :style="numbersOrder.wire"
                             :dataTestLabel="dataTestLabel + '-WireInfo'"
                             :advancedMode="$settingsStore.magneticBuilderSettings.advancedMode"
                             :masStore="masStore"
@@ -802,6 +837,8 @@ export default {
                         />
                         <CoilInfo
                             v-if="enableCoil"
+                            :style="numbersOrder.coil"
+                            :windingIndex="windingIndex"
                             :dataTestLabel="dataTestLabel + '-BasicCoreInfo'"
                             :advancedMode="$settingsStore.magneticBuilderSettings.advancedMode"
                             :masStore="masStore"

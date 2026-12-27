@@ -23,6 +23,9 @@ function windRefusal(result) {
 // magneticBuilderSettings, or null when no restriction applies. Defensive
 // against the field being absent in older persisted settings blobs.
 // Two wire coatings build the same wire when type, grade and insulation layers match.
+// How long a simulation waits for the drawing of the coil it simulates, at most.
+const COIL_DRAWING_HEAD_START_MS = 5000;
+
 function sameCoating(a, b) {
     if (a == null || b == null || typeof a !== 'object' || typeof b !== 'object') return false;
     return ['type', 'grade', 'numberLayers', 'thicknessLayers'].every((key) => (a[key] ?? null) === (b[key] ?? null));
@@ -283,6 +286,8 @@ export const useTaskQueueStore = defineStore('magneticBuilderTaskQueue', {
         coreShapeDraft: null,
         // The letter of the core dimension being typed, highlighted on the drawing, or null.
         coreDimensionFocused: null,
+        // Whether the page has a drawing of the coil on its way (coilDrawingDue).
+        coilDrawingIsDue: false,
         // The part another page of the design flow asked the bench to open (Verify's "Go to", P13), or null.
         benchPartRequest: null,
         _windingBlockTimer: null,
@@ -993,6 +998,11 @@ export const useTaskQueueStore = defineStore('magneticBuilderTaskQueue', {
                     }
                     else {
                         coreLossesData = JSON.parse(result);
+                        // The peak the losses are computed with, at the core's temperature, as the results row shows it;
+                        // the engine's own `magneticFluxDensityPeak` is the one at 25 °C (ABT #4192).
+                        const peak = coreLossesData.magneticFluxDensity?.processed?.peak;
+                        if (typeof peak !== 'number') throw new Error("The engine's core losses have no peak flux density");
+                        coreLossesData.magneticFluxDensityPeak = peak;
                         // Since ABT #2273 the engine always states whether the core was held at its
                         // material's data limit. An engine that does not is older than this web: its
                         // silence would read as "not held".
@@ -1579,6 +1589,20 @@ export const useTaskQueueStore = defineStore('magneticBuilderTaskQueue', {
         wireDataCalculated(success = true, dataOrMessage = '') {
         },
 
+        // The effective current density (A/mm²) in the copper of each parallel of a winding, which share its current;
+        // null for a winding whose operating point states no current.
+        async calculateEffectiveCurrentDensity(winding, operatingPoint, windingIndex) {
+            const mkf = await waitForMkf();
+            await mkf.ready;
+            const excitation = operatingPoint?.excitationsPerWinding?.[windingIndex];
+            if (excitation?.current == null) return null;
+            const result = await mkf.calculate_effective_current_density(JSON.stringify(winding.wire), JSON.stringify(excitation), operatingPoint.conditions.ambientTemperature);
+            if (typeof result === 'string' && result.startsWith('Exception')) {
+                throw new Error(result);
+            }
+            return JSON.parse(result) / 1000000 / winding.numberParallels;
+        },
+
         async calculateWireData(coil, operatingPoints, windingIndex) {
             const mkf = await waitForMkf();
             await mkf.ready;
@@ -1630,9 +1654,12 @@ export const useTaskQueueStore = defineStore('magneticBuilderTaskQueue', {
                 const temperature = operatingPoints.conditions.ambientTemperature;
                 data.skinAcResistancePerMeter = answer(await mkf.calculate_skin_ac_resistance_per_meter(wireString, excitationString, temperature));
                 data.skinAcFactor = answer(await mkf.calculate_skin_ac_factor(wireString, excitationString, temperature));
-                data.dcLossesPerMeter = answer(await mkf.calculate_dc_losses_per_meter(wireString, excitationString, temperature));
-                data.skinAcLossesPerMeter = answer(await mkf.calculate_skin_ac_losses_per_meter(wireString, excitationString, temperature));
-                data.effectiveCurrentDensity = answer(await mkf.calculate_effective_current_density(wireString, excitationString, temperature)) / 1000000 / coil.functionalDescription[windingIndex].numberParallels;
+                // Every figure is of one wire. The parallels share the winding's current, so each has 1/n of it and
+                // 1/n² of the losses the engine gives for a wire that carries it all.
+                const parallels = coil.functionalDescription[windingIndex].numberParallels;
+                data.dcLossesPerMeter = answer(await mkf.calculate_dc_losses_per_meter(wireString, excitationString, temperature)) / parallels ** 2;
+                data.skinAcLossesPerMeter = answer(await mkf.calculate_skin_ac_losses_per_meter(wireString, excitationString, temperature)) / parallels ** 2;
+                data.effectiveCurrentDensity = await this.calculateEffectiveCurrentDensity({ wire, numberParallels: parallels }, operatingPoints, windingIndex);
                 data.effectiveSkinDepth = answer(await mkf.calculate_effective_skin_depth(wireMaterial, excitationString, temperature));
             } else {
                 // No current: these figures do not exist, and are not shown (not 1.0 or 0, which read as results).
@@ -1740,7 +1767,12 @@ export const useTaskQueueStore = defineStore('magneticBuilderTaskQueue', {
             if (designWire != null) {
                 oldWire = deepCopy(designWire);
             }
-            const workingCopy = designWire != null ? oldWire : null;
+            // Another type of wire is built from nothing: what described the old one (its diameter, its strand, its
+            // catalogue name) does not describe the new one, and MAS refuses a rectangular wire with a round one's fields.
+            if (designWire != null && designWire.type !== newWireDataDict["type"]) {
+                oldWire = {};
+            }
+            const workingCopy = designWire != null && designWire.type === newWireDataDict["type"] ? oldWire : null;
 
             // Asked for the litz the design already has (same strand size, strand count and
             // coating, e.g. the panel re-syncing after undo or a load): keep the catalogue wire.
@@ -1916,6 +1948,12 @@ export const useTaskQueueStore = defineStore('magneticBuilderTaskQueue', {
             }
 
             const editsDesignWire = workingCopy != null && wire === workingCopy;
+            if (editsDesignWire) {
+                // Edited, it is no longer the catalogue wire it was: it keeps neither that wire's name nor its figures.
+                for (const key of ["name", "standardName", "manufacturerInfo", "conductingArea", "edgeRadius"]) {
+                    delete wire[key];
+                }
+            }
             wire.coating = coating;
             wire.material = "copper";
             wire = clean(wire);
@@ -2015,6 +2053,24 @@ export const useTaskQueueStore = defineStore('magneticBuilderTaskQueue', {
 
             setTimeout(() => {this.coatingLabelsByTypeGotten(true, wireCoatingsArr);}, this.task_standard_response_delay);
             return wireCoatingsArr;
+        },
+
+        /** The coating a label stands for, as MAS states it. */
+        async getCoatingByLabel(label) {
+            const mkf = await waitForMkf();
+            await mkf.ready;
+            const result = await mkf.get_wire_coating_by_label(label);
+            if (result.startsWith("Exception")) throw new Error(result);
+            return JSON.parse(result);
+        },
+
+        /** The conducting diameter, in metres, of a catalogue size ("23 AWG"). */
+        async getConductingDiameterOfSize(standardName) {
+            const mkf = await waitForMkf();
+            await mkf.ready;
+            const diameter = await mkf.get_wire_conducting_diameter_by_standard_name(standardName);
+            if (!(diameter > 0)) throw new Error(`The wire catalogue has no size '${standardName}'`);
+            return diameter;
         },
 
         equivalentWireCalculated(success = true, dataOrMessage = '') {
@@ -2253,9 +2309,32 @@ export const useTaskQueueStore = defineStore('magneticBuilderTaskQueue', {
             return recordFailureOf({ error_code: TELEMETRY_ERROR_CODES.BUILDER_SIMULATION_FAILED, source: 'builder/simulate', mas, run: () => this.simulateInEngine(mas, modelsData) });
         },
 
+        // The engine does one thing at a time, and a simulation can hold it for a minute. A page that draws the coil says
+        // when a drawing of it is due (true) and when it is on screen or refused (false): the simulation lets it go first,
+        // so a change is seen at once instead of after the numbers (George, 2026-12-26).
+        coilDrawingDue(due) {
+            this.coilDrawingIsDue = due;
+        },
+        // Resolves once no drawing is due, and at the latest after COIL_DRAWING_HEAD_START_MS: the numbers never depend on it.
+        coilDrawingWentFirst() {
+            if (!this.coilDrawingIsDue) return Promise.resolve();
+            return new Promise((resolve) => {
+                const done = () => {
+                    clearTimeout(timer);
+                    stop();
+                    resolve();
+                };
+                const timer = setTimeout(done, COIL_DRAWING_HEAD_START_MS);
+                const stop = this.$subscribe(() => {
+                    if (!this.coilDrawingIsDue) done();
+                }, { detached: true, flush: 'sync' });
+            });
+        },
+
         async simulateInEngine(mas, modelsData) {
             const mkf = await waitForMkf();
             await mkf.ready;
+            await this.coilDrawingWentFirst();
 
             // MAS sentry — validate before WASM round-trip. Catches schema
             // drift at the boundary with the exact bad field, not deep in C++.

@@ -19,6 +19,8 @@ import { useTaskQueueStore } from '../../../stores/taskQueue'
 <script>
 // Warnings and errors go to the host's log when it has one (notices.js).
 import { reportNotice, noticesShownInline } from '/WebSharedComponents/assets/js/notices.js'
+import { describeFailure } from '/WebSharedComponents/assets/js/noticeText.js'
+import { InsulationWireCoatingType } from '/WebSharedComponents/assets/ts/MAS.ts'
 import { currentSignRefusalOf, CurrentSignCalculation } from '/WebSharedComponents/assets/js/currentSignRefusal.js'
 
 // Whether a newly built wire is the one the winding already has (no rewind needed).
@@ -112,10 +114,11 @@ export default {
             litzStrandConductingDiameter: null,
             coating: null,
             numberConductors: 13,
-            rectangularConductingHeight: 0.001,
-            rectangularConductingWidth: 0.002,
-            foilConductingHeight: 0.005,
-            foilConductingWidth: 0.0001,
+            // Given by the wire: the design's, or the one of this type equivalent to it (wireTypeUpdated).
+            rectangularConductingHeight: null,
+            rectangularConductingWidth: null,
+            foilConductingHeight: null,
+            foilConductingWidth: null,
         };
         if (typeof(this.masStore.mas.magnetic.coil.functionalDescription[this.windingIndex].wire) == 'string' && this.masStore.mas.magnetic.coil.functionalDescription[this.windingIndex].wire != "" && this.masStore.mas.magnetic.coil.functionalDescription[this.windingIndex].wire != "Dummy") {
             taskQueueStore.processWire(this.masStore.mas.magnetic.coil.functionalDescription[this.windingIndex]);
@@ -134,6 +137,10 @@ export default {
             localData,
             wireTypes,
             wireConductingDiameters,
+            // How a size of the other unit system is written: "23 AWG (0.574 mm)" among millimetres.
+            wireDiameterLabels: {},
+            // Why the last edit was not made, or what it still needs; the design keeps its wire meanwhile.
+            editRefusal: null,
             wireHeights,
             wireWidths,
             wireCoatings,
@@ -171,8 +178,8 @@ export default {
             if (wire == null) return true;
             if (typeof wire === 'string') return wire === '' || wire === 'Dummy';
             if (typeof wire === 'object') {
-                if (wire.type == null) return true;
-                if (wire.name == null || wire.name === '' || wire.name === 'Dummy') return true;
+                // A wire given by its dimensions has no catalogue name, and is complete.
+                if (wire.type == null || wire.name === 'Dummy') return true;
             }
             return false;
         },
@@ -186,8 +193,7 @@ export default {
                 if (typeof wire === 'string') {
                     if (wire === '' || wire === 'Dummy') return true;
                 } else if (typeof wire === 'object') {
-                    if (wire.type == null) return true;
-                    if (wire.name == null || wire.name === '' || wire.name === 'Dummy') return true;
+                    if (wire.type == null || wire.name === 'Dummy') return true;
                 }
             }
             return false;
@@ -279,6 +285,7 @@ export default {
         },
         assignLocalData(wire) {
             this.errorMessage = "";
+            this.editRefusal = null;
             if (wire && wire != "" && wire.type != null) {
 
                 this.localData["type"] = wire.type;
@@ -287,9 +294,6 @@ export default {
 
                 if (wire.type == "round") {
                     this.localData["roundConductingDiameter"] = wire.standardName;
-                    this.taskQueueStore.getWireCoatingLabel(wire).then((coatingLabel) => {
-                        this.localData["coating"] = coatingLabel;
-                    });
                     this.localData["numberConductors"] = 1;
                 }
                 else if (wire.type == "litz") {
@@ -331,6 +335,7 @@ export default {
                 }
                 this.taskQueueStore.getWireCoatingLabel(wire).then((coatingLabel) => {
                     this.localData["coating"] = coatingLabel;
+                    this.getWireDiameters();
                 });
                 this.forceUpdate += 1;
             }
@@ -338,7 +343,51 @@ export default {
             this.getWireDiameters();
             this.getWireCoatings();
         },
+        /** Builds the wire the fields describe into the design; a wire the engine refuses is said, and the design's comes back. */
         async assignWire() {
+            this.editRefusal = null;
+            const windingIndex = this.windingIndex;
+            try {
+                if (await this.needsInsulatedSize()) {
+                    await this.askForInsulatedSize();
+                    return;
+                }
+                await this.buildWire();
+            }
+            catch (error) {
+                console.error(error);
+                this.editWasRefused(error, windingIndex);
+            }
+        },
+        editWasRefused(error, windingIndex) {
+            if (this.panelUnmounted || this.windingIndex !== windingIndex) {
+                // Nobody is looking at these fields any more: the log keeps it.
+                reportNotice('ERROR', 'Wire', `The wire edited for winding ${windingIndex + 1} was not changed: ${error?.message ?? error}`);
+                return;
+            }
+            this.assignLocalData(this.masStore.mas.magnetic.coil.functionalDescription[windingIndex].wire);
+            this.editRefusal = `The wire was not changed. ${describeFailure(error?.message ?? String(error)).message}`;
+        },
+        /**
+         * Insulated (TIW and the like) round wire is made in AWG sizes only: a millimetre size has no insulated wire, and
+         * the engine cannot build one. The size is then asked for again, from the sizes there are.
+         */
+        async needsInsulatedSize() {
+            if (!await this.isCoatingInsulated()) return false;
+            const awgSizes = await this.taskQueueStore.getUniqueWireDiameters('NEMA MW 1000 C');
+            return !awgSizes.includes(this.localData.roundConductingDiameter);
+        },
+        /** Whether the fields describe a round wire with an insulated coating. */
+        async isCoatingInsulated() {
+            if (this.localData.type !== 'round' || this.localData.coating == null) return false;
+            return (await this.taskQueueStore.getCoatingByLabel(this.localData.coating)).type === InsulationWireCoatingType.Insulated;
+        },
+        async askForInsulatedSize() {
+            this.localData.roundConductingDiameter = null;
+            await this.getWireDiameters();
+            this.editRefusal = 'Insulated wire comes in AWG sizes only. Choose its conducting diameter; the design keeps its wire until then.';
+        },
+        async buildWire() {
             this.errorMessage = "";
             const windingIndex = this.windingIndex;
             const designWire = this.masStore.mas.magnetic.coil.functionalDescription[windingIndex].wire;
@@ -405,25 +454,29 @@ export default {
                 this.wireTypes = wireTypes;
             });
         },
-        getWireDiameters() {
-            try {
-                this.localData.standard = this.preferredWireStandard;
-                this.taskQueueStore.getUniqueWireDiameters(this.preferredWireStandard).then((wireConductingDiameters) => {
-                    // A design may carry a wire of the other standard (loaded, or
-                    // picked from the table): keep its size selectable at the top so
-                    // the dropdown never shows a value that is not in its list.
-                    const current = this.localData.type === 'litz' ? this.localData.litzStrandConductingDiameter : this.localData.roundConductingDiameter;
-                    if (current != null && current !== '' && !wireConductingDiameters.includes(current)) {
-                        this.wireConductingDiameters = [current, ...wireConductingDiameters];
-                    }
-                    else {
-                        this.wireConductingDiameters = wireConductingDiameters;
-                    }
-                });
+        /** The sizes to choose from: those of the user's unit system, or of the insulated wires when the coating is insulated. */
+        async getWireDiameters() {
+            this.localData.standard = this.preferredWireStandard;
+            // A list asked for later, with another coating or type, replaces this one.
+            const request = this.diametersRequest = (this.diametersRequest ?? 0) + 1;
+            const standard = await this.isCoatingInsulated() ? 'NEMA MW 1000 C' : this.preferredWireStandard;
+            const wireConductingDiameters = await this.taskQueueStore.getUniqueWireDiameters(standard);
+            // A design may carry a wire of the other standard (loaded, or picked from the table): keep its size
+            // selectable at the top so the dropdown never shows a value that is not in its list.
+            const current = this.localData.type === 'litz' ? this.localData.litzStrandConductingDiameter : this.localData.roundConductingDiameter;
+            const missing = current != null && current !== '' && !wireConductingDiameters.includes(current);
+            const sizes = missing ? [current, ...wireConductingDiameters] : wireConductingDiameters;
+            // With metric units an AWG size says its millimetres too. Known before the sizes are offered, so none changes its text.
+            const labels = {};
+            if (this.preferredWireStandard === 'IEC 60317') {
+                const awg = sizes.filter((size) => size.endsWith('AWG') && !(size in this.wireDiameterLabels));
+                await Promise.all(awg.map(async (size) => {
+                    labels[size] = `${size}, ${Number((await this.taskQueueStore.getConductingDiameterOfSize(size) * 1000).toPrecision(3))} mm`;
+                }));
             }
-            catch (e) {
-                setTimeout(() => this.getWireDiameters(), 100);
-            }
+            if (request !== this.diametersRequest) return;
+            this.wireDiameterLabels = { ...this.wireDiameterLabels, ...labels };
+            this.wireConductingDiameters = sizes;
         },
         getWireCoatings() {
             if (this.localData.type != null) {
@@ -437,6 +490,8 @@ export default {
             }
         },
         async wireCoatingUpdated() {
+            // Insulated and enamelled wire come in different sizes.
+            this.getWireDiameters();
             await this.assignWire();
         },
         async wireUpdated() {
@@ -454,57 +509,89 @@ export default {
         isAnyFoilLoaded() {
             return this.localData["foilConductingWidth"] != null
         },
-        async wireTypeUpdated() {
-            try {
-
-                this.getWireCoatings();
-
-                const newType = this.localData.type;
-                if (this.masStore.mas.magnetic.coil.functionalDescription[this.windingIndex].wire != "" &&
-                    this.masStore.mas.magnetic.coil.functionalDescription[this.windingIndex].wire.type != null) {
-                    const oldWire = deepCopy(this.masStore.mas.magnetic.coil.functionalDescription[this.windingIndex].wire);
-                    const effectiveFrequency = this.masStore.mas.inputs.operatingPoints[0].excitationsPerWinding[0].current.processed.effectiveFrequency;
-
-                    if ((newType == "litz" && !this.isAnyLitzLoaded()) ||
-                        (newType == "round" && !this.isAnyRoundLoaded()) ||
-                        (newType == "rectangular" && !this.isAnyRectangularLoaded()) ||
-                        (newType == "foil" && !this.isAnyFoilLoaded())) {
-
-                        this.taskQueueStore.calculateEquivalentWire(oldWire, newType, effectiveFrequency).then(async (wire) => {
-                            this.masStore.mas.magnetic.coil.functionalDescription[this.windingIndex].wire = wire;
-                            this.assignLocalData(wire);
-                            await this.assignWire();
-                        });
-
-                    }
-                    else if (newType == "rectangular" || newType == "foil") {
-                        // For rectangular and foil, always trigger rewinding when type changes
-                        // even if dimensions are already filled
-                        const newWire = await this.assignWire();
-                        this.masStore.mas.magnetic.coil.functionalDescription[this.windingIndex].wire = newWire;
-                        if (!this.taskQueueStore.windingIndexChangeBlock) {
-                            this.cleanCoil();
-                            this.taskQueueStore.newWireCreated(true, newWire, this.windingIndex);
-                        }
-                    }
-                    else {
-                        await this.assignWire();
-                    }
-                }
-                else if (newType == "rectangular" || newType == "foil") {
-                    // For rectangular and foil, trigger rewinding even when wire is initially empty
-                    // This handles the case when manually setting up a new inductor
-                    const newWire = await this.assignWire();
-                    this.masStore.mas.magnetic.coil.functionalDescription[this.windingIndex].wire = newWire;
-                    if (!this.taskQueueStore.windingIndexChangeBlock) {
-                        this.cleanCoil();
-                        this.taskQueueStore.newWireCreated(true, newWire, this.windingIndex);
-                    }
-                }
+        /** Whether the fields of this type hold a wire's dimensions already (chosen before, or the design's). */
+        hasDimensionsOf(type) {
+            const loaded = { round: this.isAnyRoundLoaded, litz: this.isAnyLitzLoaded, rectangular: this.isAnyRectangularLoaded, foil: this.isAnyFoilLoaded };
+            if (!(type in loaded)) throw new Error(`The wire editor has no fields for a ${type} wire`);
+            return loaded[type]();
+        },
+        /** How tall a foil fits in the section this winding has now, to a tenth of a millimetre. */
+        sheetHeightOfWinding() {
+            const coil = this.masStore.mas.magnetic.coil;
+            const { name } = coil.functionalDescription[this.windingIndex];
+            const sections = (coil.sectionsDescription ?? []).filter((section) => section.type === 'conduction'
+                && section.partialWindings.some((partial) => partial.winding === name));
+            if (sections.length === 0) {
+                throw new Error('The foil is cut to the height of its winding, and this winding is not wound yet. Choose a core first.');
             }
-            catch(e) {
-                // console.error(e)
-                setTimeout(() => this.wireTypeUpdated(), 100);
+            const height = Math.min(...sections.map((section) => section.dimensions[1]));
+            return Math.floor(height * 0.95 * 1e4) / 1e4;
+        },
+        /** The fields a wire of this type is chosen with, from a wire of the engine. */
+        takeDimensionsOf(wire) {
+            const nominal = (dimension) => dimension?.nominal ?? dimension;
+            if (wire.type === 'round') {
+                this.localData.roundConductingDiameter = wire.standardName;
+            }
+            else if (wire.type === 'litz') {
+                this.localData.litzStrandConductingDiameter = wire.strand.standardName;
+                this.localData.numberConductors = wire.numberConductors;
+            }
+            else if (wire.type === 'foil') {
+                // The engine's foils come in thicknesses; how tall one is cut is for the coil it goes in.
+                this.localData.foilConductingHeight = this.sheetHeightOfWinding();
+                this.localData.foilConductingWidth = nominal(wire.conductingWidth);
+            }
+            else {
+                this.localData[`${wire.type}ConductingHeight`] = nominal(wire.conductingHeight);
+                this.localData[`${wire.type}ConductingWidth`] = nominal(wire.conductingWidth);
+            }
+            this.forceUpdate += 1;
+        },
+        /**
+         * Another type of wire: with the dimensions already given for it, or else those of the engine's equivalent of the
+         * design's wire, and with the coating if this type has it. Without a wire to start from, a rectangular or foil
+         * one starts at a size to edit; a round or litz one waits for its size to be chosen.
+         */
+        async wireTypeUpdated() {
+            const newType = this.localData.type;
+            const windingIndex = this.windingIndex;
+            this.editRefusal = null;
+            // The answers of a type left meanwhile are dropped.
+            const left = () => this.panelUnmounted || this.windingIndex !== windingIndex || this.localData.type !== newType;
+            try {
+                const wire = this.masStore.mas.magnetic.coil.functionalDescription[windingIndex].wire;
+                const hasWire = wire != null && wire !== '' && wire.type != null;
+                let coating = this.localData.coating;
+                if (!this.hasDimensionsOf(newType)) {
+                    if (hasWire) {
+                        const effectiveFrequency = this.masStore.mas.inputs.operatingPoints[0]?.excitationsPerWinding?.[0]?.current?.processed?.effectiveFrequency;
+                        if (effectiveFrequency == null) {
+                            throw new Error(`The equivalent ${newType} wire depends on the frequency of the current: add an operating point first.`);
+                        }
+                        const equivalent = await this.taskQueueStore.calculateEquivalentWire(wire, newType, effectiveFrequency);
+                        if (left()) return;
+                        this.takeDimensionsOf(equivalent);
+                        coating = await this.taskQueueStore.getWireCoatingLabel(equivalent);
+                    }
+                    else if (newType === 'rectangular') {
+                        Object.assign(this.localData, { rectangularConductingHeight: 0.001, rectangularConductingWidth: 0.002 });
+                    }
+                    else if (newType === 'foil') {
+                        Object.assign(this.localData, { foilConductingHeight: 0.005, foilConductingWidth: 0.0001 });
+                    }
+                }
+                const labels = await this.taskQueueStore.getCoatingLabelsByType(newType);
+                if (left()) return;
+                this.wireCoatings = labels;
+                this.localData.coating = labels.includes(coating) ? coating : labels[0];
+                await this.getWireDiameters();
+                if (left()) return;
+                if (this.hasDimensionsOf(newType)) await this.assignWire();
+            }
+            catch (error) {
+                console.error(error);
+                this.editWasRefused(error, windingIndex);
             }
         },
         adviseWireRequested() {
@@ -802,6 +889,7 @@ export default {
                         @windingIndexChanged="$emit('windingIndexChanged', $event)"
                     />
                 </div>
+            <p v-if="editRefusal != null" class="wire-config-refusal" role="alert" :data-cy="dataTestLabel + '-WireEdit-refused'">{{ editRefusal }}</p>
             <div class="wire-config-grid">
                 <div v-if="!loading" class="wire-config-cell wire-config-cell-wide">
                     <BasicTurnsSelector
@@ -854,6 +942,7 @@ export default {
                             :textColor="$styleStore.magneticBuilder.inputTextColor"
                             v-model="localData"
                             :options="wireConductingDiameters"
+                            :optionLabels="wireDiameterLabels"
                             @update="wireUpdated"
                         />
                     </div>
@@ -876,6 +965,7 @@ export default {
                             :justifyContent="true"
                             v-model="localData"
                             :options="wireConductingDiameters"
+                            :optionLabels="wireDiameterLabels"
                             @update="wireUpdated"
                         />
                     </div>
@@ -1057,6 +1147,11 @@ export default {
 </template>
 
 <style scoped>
+.wire-config-refusal {
+    margin: 0.4rem 0;
+    font-size: 0.85rem;
+    color: var(--p-danger);
+}
 .wire-config-panel {
     background: linear-gradient(145deg, color-mix(in srgb, var(--p-gray-600) 6%, transparent) 0%, color-mix(in srgb, var(--p-gray-600) 2%, transparent) 100%);
     border: 1px solid color-mix(in srgb, var(--p-gray-600) 20%, transparent);

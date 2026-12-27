@@ -19,11 +19,33 @@ export const useSimulationFindingsStore = defineStore("simulationFindings", () =
     // MAS store id -> [{operatingPointIndex, operatingPointName?, code, message}]
     const findingsByMas = ref({});
 
+    // MAS store id -> { operating point index: W }: the core losses just before MKF held the core at its material's
+    // data limit, which the panels show instead of the held core's (Coil Info computes them for its finding).
+    const lossesBeforeHold = ref({});
+
+    function lossesBeforeHoldSet(masStoreId, operatingPointIndex, losses) {
+        lossesBeforeHold.value = { ...lossesBeforeHold.value, [masStoreId]: { ...lossesBeforeHold.value[masStoreId], [operatingPointIndex]: losses } };
+    }
+
+    /** null until known, and when the core of the last simulation was not held. */
+    function lossesBeforeHoldOf(masStoreId, operatingPointIndex) {
+        return lossesBeforeHold.value[masStoreId]?.[operatingPointIndex] ?? null;
+    }
+
+    function forgetHolds(masStoreId) {
+        if (masStoreId in lossesBeforeHold.value) {
+            const { [masStoreId]: dropped, ...kept } = lossesBeforeHold.value;
+            lossesBeforeHold.value = kept;
+        }
+    }
+
     function set(masStoreId, findings) {
+        forgetHolds(masStoreId);
         findingsByMas.value = { ...findingsByMas.value, [masStoreId]: findings };
     }
 
     function clear(masStoreId) {
+        forgetHolds(masStoreId);
         if (masStoreId in findingsByMas.value) {
             const { [masStoreId]: dropped, ...kept } = findingsByMas.value;
             findingsByMas.value = kept;
@@ -62,5 +84,5 @@ export const useSimulationFindingsStore = defineStore("simulationFindings", () =
         return (simulating.value[masStoreId] ?? 0) > 0 ? 'simulating' : 'stale';
     }
 
-    return { findingsByMas, set, clear, of, answered, simulatedFor, simulating, simulationStarted, simulationEnded, outputsState };
+    return { findingsByMas, set, clear, of, answered, lossesBeforeHold, lossesBeforeHoldSet, lossesBeforeHoldOf, simulatedFor, simulating, simulationStarted, simulationEnded, outputsState };
 });

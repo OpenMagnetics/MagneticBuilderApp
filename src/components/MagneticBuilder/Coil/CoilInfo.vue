@@ -54,12 +54,17 @@ export default {
             type: String,
             default: null,
         },
+        /** The winding the host's editor is on: the panel follows it; null leaves it to the panel's own selector. */
+        windingIndex: {
+            type: Number,
+            default: null,
+        },
     },
     data() {
         const taskQueueStore = useTaskQueueStore();
         const modelSettingsStore = useModelSettingsStore();
         const outputsData = {};
-        const selectedWindingIndex = 0;
+        const selectedWindingIndex = this.windingIndex ?? 0;
         const loading = false;
         const recentChange = false;
         const tryingToSend = false;
@@ -92,6 +97,8 @@ export default {
             _simulateOnceWound: false,
             // Numbers the simulations asked for, so that a refusal can tell whether a later one is on its way.
             simulationRequest: 0,
+            // A/mm² in each winding's copper, of the design the outputs are for.
+            currentDensityPerWinding: [],
             // On a held core: the core losses just before the hold (W), from the engine's core-loss calculation.
             lossesBeforeHold: null,
         }
@@ -182,6 +189,9 @@ export default {
         },
     },
     watch: {
+        windingIndex(index) {
+            if (index != null) this.selectedWindingIndex = index;
+        },
         windPending(pending) {
             if (!pending && this._simulateOnceWound) {
                 this.simulateOnceWound();
@@ -204,7 +214,11 @@ export default {
                         throw new Error('the core is not complete enough to compute its losses before the hold');
                     }
                     const hold = describeCoreHold(data.coreLossesData);
-                    if (this.coreHeldFinding === finding) this.lossesBeforeHold = hold?.lossesBeforeHold ?? null;
+                    if (this.coreHeldFinding !== finding) return;
+                    this.lossesBeforeHold = hold?.lossesBeforeHold ?? null;
+                    if (this.lossesBeforeHold != null) {
+                        useSimulationFindingsStore().lossesBeforeHoldSet(this.masStore.$id, operatingPointIndex, this.lossesBeforeHold);
+                    }
                 })
                 .catch((error) => {
                     this.setSimulationError(`The losses before the hold could not be computed: ${error?.message || String(error)}`);
@@ -214,6 +228,7 @@ export default {
         'operatingPointIndex': {
             handler(newValue, oldValue) {
                 this.updateFields(this.masStore.mas.outputs);
+                this.updateCurrentDensities(this.simulationRequest);
             },
           deep: true
         },
@@ -350,6 +365,19 @@ export default {
         powerLabel(watts) {
             const { label, unit } = formatPower(watts);
             return `${Number(Number(label).toPrecision(3))} ${unit}`;
+        },
+        /** Each winding's current density, for the simulation `request`: a later one replaces it. */
+        async updateCurrentDensities(request) {
+            const operatingPoint = this.masStore.mas.inputs.operatingPoints[this.operatingPointIndex];
+            const windings = this.masStore.mas.magnetic.coil.functionalDescription;
+            try {
+                const densities = await Promise.all(windings.map((winding, index) => this.taskQueueStore.calculateEffectiveCurrentDensity(winding, operatingPoint, index)));
+                if (request === this.simulationRequest) this.currentDensityPerWinding = densities;
+            }
+            catch (error) {
+                if (request === this.simulationRequest) this.currentDensityPerWinding = [];
+                reportNotice('ERROR', 'Coil info', `The current density of the windings could not be computed: ${error?.message ?? error}`);
+            }
         },
         updateFields(outputs) {
             this.outputsData.proximityLosses = 0;
@@ -499,6 +527,7 @@ export default {
                         this.updateFields(mas.outputs);
                         this.masStore.mas.outputs = deepCopy(mas.outputs);
                         useSimulationFindingsStore().simulationEnded(this.masStore.$id, simulatedDesign);
+                        this.updateCurrentDensities(request);
                         this.loading = false;
                         this.dataUptoDate = true;
                         this.setSimulationError('');
@@ -541,6 +570,7 @@ export default {
                         // ... and the panel's own copy of them (ABT #2277: after a core change the
                         // panel went on showing the previous core's losses next to the error).
                         this.outputsData = {};
+                        this.currentDensityPerWinding = [];
                         useSimulationFindingsStore().clear(this.masStore.$id);
                         useSimulationFindingsStore().simulationEnded(this.masStore.$id, null);
                         console.error('[CoilInfo] Simulation error:', error);
@@ -948,6 +978,30 @@ export default {
                             :dataTestLabel="dataTestLabel + '-EffectiveResistancePerWinding'"
                             :numberDecimals="2"
                             :value="outputsData.effectiveResistancePerWinding[selectedWindingIndex]"
+                            :disableShortenLabels="true"
+                            :labelWidthProportionClass="'col-4'"
+                            :valueWidthProportionClass="'col-8'"
+                            :inputStyleClass="'col-6'"
+                            :valueFontSize="$styleStore.magneticBuilder.infoValueFontSize"
+                            :labelFontSize="$styleStore.magneticBuilder.infoLabelFontSize"
+                            :labelBgColor="$styleStore.magneticBuilder.inputLabelBgColor"
+                            :valueBgColor="$styleStore.magneticBuilder.inputValueBgColor"
+                            :textColor="$styleStore.magneticBuilder.inputTextColor"
+                        />
+                    </div>
+                    <div class="coilinfo-cell">
+                        <DimensionReadOnly
+                            v-tooltip="tooltipsMagneticBuilder.effectiveCurrentDensityPerWinding"
+                            v-if="currentDensityPerWinding[selectedWindingIndex] != null"
+                            class="text-left"
+                            :name="'J'"
+                            :fullName="'Effective current density'"
+                            :subscriptName="'eff'"
+                            :unit="'A/mm²'"
+                            :power="1"
+                            :dataTestLabel="dataTestLabel + '-EffectiveCurrentDensityPerWinding'"
+                            :numberDecimals="2"
+                            :value="currentDensityPerWinding[selectedWindingIndex]"
                             :disableShortenLabels="true"
                             :labelWidthProportionClass="'col-4'"
                             :valueWidthProportionClass="'col-8'"
