@@ -8,7 +8,7 @@ import { unitSystem } from '/WebSharedComponents/assets/js/units.js'
 import { useInventoryStore } from './inventory'
 import { requireAdviserExcitations, requireCoreAdviseMode } from '/WebSharedComponents/assets/js/adviserInputs.js'
 import { describeFailure } from '/WebSharedComponents/assets/js/noticeText.js'
-import { ownMaterialIndex } from '../components/MagneticBuilder/Core/ownMaterial.js'
+import { ownMaterialIndex, peakFluxDensityOf } from '../components/MagneticBuilder/Core/ownMaterial.js'
 import { recordAdviserRun, recordFailureOf, TELEMETRY_ERROR_CODES } from '/WebSharedComponents/assets/js/telemetry.js'
 
 // A wind MKF refused, as an Error whose code is MKF's ErrorCode (e.g. COIL_FORCED_LAYERS_DO_NOT_FIT), or null
@@ -47,7 +47,7 @@ function getRestrictedShapeFamilies() {
 // family whose code contains an 'h', and the same 5-term condition was pasted five times).
 // pqi/ut/ui/h await their UI work; the drum-era families (drum, drumRing, drumSemishielded)
 // and molded await the 3D/preview path (MVB.js drawing + WASM bump) — unhide them there.
-// drumSemishielded, rod and molded are hidden for now by Alf's decision (2026-11-15).
+// drumSemishielded, rod and molded are hidden in the classic builder by Alf's decision (2026-11-15).
 const UI_HIDDEN_SHAPE_FAMILIES = new Set(['pqi', 'ut', 'ui', 'h', 'drumSemishielded', 'rod', 'molded']);
 
 // drum, drumRing, drumSemishielded and molded came OFF this list once the 3D/preview path
@@ -65,9 +65,9 @@ const UI_HIDDEN_SHAPE_FAMILIES = new Set(['pqi', 'ut', 'ui', 'h', 'drumSemishiel
 // The design flow's Build bench also lists ui, ut and pqi, which draw, wind and simulate there (checked
 // 2026-12-19), and rod, h and molded, which have no catalogue shapes and are given by their dimensions in the
 // bench's core part (CoreDimensionsEditor.vue, ABT #3679); the classic builder keeps hiding them until the new
-// flow is the default. drumSemishielded waits for its shell (Alf, 2026-12-19). The bench lifts these while it
+// flow is the default. drumSemishielded asks for its shell on the bench (ABT #3680). The bench lifts these while it
 // is open (benchFamiliesShown).
-const BENCH_SHOWN_SHAPE_FAMILIES = new Set(['ui', 'ut', 'pqi', 'rod', 'h', 'molded']);
+const BENCH_SHOWN_SHAPE_FAMILIES = new Set(['ui', 'ut', 'pqi', 'rod', 'h', 'molded', 'drumSemishielded']);
 function isShapeFamilyHiddenInUi(shapeFamily, currentFamily = null, benchFamiliesShown = false) {
     if (benchFamiliesShown && BENCH_SHOWN_SHAPE_FAMILIES.has(shapeFamily)) return false;
     if (currentFamily != null && shapeFamily === currentFamily) return false;
@@ -1000,9 +1000,7 @@ export const useTaskQueueStore = defineStore('magneticBuilderTaskQueue', {
                         coreLossesData = JSON.parse(result);
                         // The peak the losses are computed with, at the core's temperature, as the results row shows it;
                         // the engine's own `magneticFluxDensityPeak` is the one at 25 °C (ABT #4192).
-                        const peak = coreLossesData.magneticFluxDensity?.processed?.peak;
-                        if (typeof peak !== 'number') throw new Error("The engine's core losses have no peak flux density");
-                        coreLossesData.magneticFluxDensityPeak = peak;
+                        coreLossesData.magneticFluxDensityPeak = peakFluxDensityOf(coreLossesData, magnetic.core.functionalDescription);
                         // Since ABT #2273 the engine always states whether the core was held at its
                         // material's data limit. An engine that does not is older than this web: its
                         // silence would read as "not held".
@@ -1017,7 +1015,7 @@ export const useTaskQueueStore = defineStore('magneticBuilderTaskQueue', {
 
                 }
 
-                coreTemperatureDependantParametersData["saturationProportion"] = coreLossesData.magneticFluxDensityPeak / coreTemperatureDependantParametersData.magneticFluxDensitySaturation * 100;
+                coreTemperatureDependantParametersData["saturationProportion"] = coreLossesData.magneticFluxDensityPeak == null ? null : coreLossesData.magneticFluxDensityPeak / coreTemperatureDependantParametersData.magneticFluxDensitySaturation * 100;
 
                 const data = {
                     coreTemperatureDependantParametersData: coreTemperatureDependantParametersData,

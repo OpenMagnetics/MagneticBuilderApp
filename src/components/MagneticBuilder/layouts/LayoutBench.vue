@@ -193,6 +193,9 @@ export default {
         suggestion() {
             if (!this.enableAdvise || this.readOnly || this.structureFolded || this.firstMissing?.part !== this.selectedPart) return null;
             if (this.taskQueueStore.coreAdviseBusy || this.taskQueueStore.wireAdviseBusy) return null;
+            if (this.firstMissing.needsShell) {
+                return this.enableCustomize ? { text: 'Define the shell material', run: () => this.editor('coreEditor').defineShellMaterial() } : null;
+            }
             if (this.selectedPart === BenchPart.Core) return { text: 'Suggest a core', run: () => this.editor('coreEditor').adviseCoreRequested() };
             const printed = this.masStore.mas?.inputs?.designRequirements?.wiringTechnology?.toLowerCase() === 'printed';
             if (this.selectedPart === BenchPart.Windings && !printed) return { text: 'Suggest the wires', run: () => this.editor('wireEditor').adviseAllWiresRequested() };
@@ -225,7 +228,8 @@ export default {
                 [BenchPart.Windings]: { text: 'Next: choose a wire for every winding', button: 'Choose the wires' },
                 [BenchPart.Arrangement]: { text: 'Next: wind the coil', button: 'Arrange the windings' },
             };
-            const step = { ...NEXT[missing.part], part: missing.part };
+            const next = missing.needsShell ? { text: 'Next: give the material of the shell', button: 'Go to core' } : NEXT[missing.part];
+            const step = { ...next, part: missing.part };
             // Its editor is open already: the button does the step instead of opening what is on screen.
             return this.suggestion == null ? step : { ...step, button: this.suggestion.text, run: this.suggestion.run };
         },
@@ -1416,10 +1420,8 @@ export default {
     .bench-main-btn {
         padding: 0.4rem 0.75rem;
     }
-    .bench-mid > :deep(.rstrip) {
+    .bench-mid > :deep(.rstrip-frame) {
         order: 4;
-        display: grid;
-        grid-template-columns: repeat(3, minmax(0, 1fr));
     }
     .bench-structure {
         order: 5;

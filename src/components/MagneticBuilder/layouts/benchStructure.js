@@ -8,6 +8,7 @@
  */
 import { KINDS, NO_KIND_PARTS } from './magneticKind.js'
 import { ownMaterial } from '../Core/ownMaterial.js'
+import { ShellStatus, shellMaterialNameOf, shellStatusOf } from '../Core/shellMaterial.js'
 
 /** The parts the bench shows, in order. Each has its editor in the layout. */
 export const BenchPart = Object.freeze({
@@ -21,6 +22,19 @@ export const BenchPart = Object.freeze({
 export const BenchView = Object.freeze({
     FitProblems: 'fitProblems',
 });
+
+/** What keeps a design from being simulated: nothing is asked of the engine until it is given. */
+export const SimulationNeeds = Object.freeze({
+    OperatingPoint: 'operatingPoint',
+    ShellMaterial: 'shellMaterial',
+});
+
+/** What the design lacks to be simulated (SimulationNeeds), or null. */
+export function simulationNeedOf(mas) {
+    if (!(mas?.inputs?.operatingPoints?.length > 0)) return SimulationNeeds.OperatingPoint;
+    const shell = shellStatusOf(mas.magnetic?.core?.functionalDescription);
+    return shell === ShellStatus.Missing || shell === ShellStatus.Incomplete ? SimulationNeeds.ShellMaterial : null;
+}
 
 // MAS gap types by the names the builder's gap editor shows.
 const GAP_TYPE_NAMES = { subtractive: 'ground', additive: 'spacer', residual: 'residual' };
@@ -59,6 +73,16 @@ export function coreSummary(mas, showsGap) {
     const material = chosenName(ownMaterial(core));
     const stacks = core.numberStacks ?? 1;
     const lines = [`${shape}, ${material ?? 'no material'}${stacks > 1 ? `, ${stacks} stacks` : ''}`];
+    // A semi-shielded drum has a cast shell where others have a gap (ABT #3680).
+    const shell = shellStatusOf(core);
+    if (shell !== ShellStatus.NotNeeded) {
+        lines.push({
+            [ShellStatus.Missing]: 'no shell material',
+            [ShellStatus.Incomplete]: 'shell material not finished',
+            [ShellStatus.Given]: `Shell: ${shellMaterialNameOf(core)}`,
+        }[shell]);
+        return { set: material != null && shell === ShellStatus.Given, needsShell: material != null && shell !== ShellStatus.Given, lines };
+    }
     const gap = showsGap ? gapSummary(core.gapping) : null;
     if (gap != null) lines.push(gap);
     return { set: material != null, lines };

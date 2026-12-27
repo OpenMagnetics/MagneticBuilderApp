@@ -68,6 +68,20 @@ export const useSimulationFindingsStore = defineStore("simulationFindings", () =
 
     function simulationStarted(masStoreId) {
         simulating.value = { ...simulating.value, [masStoreId]: (simulating.value[masStoreId] ?? 0) + 1 };
+        refusals.value = { ...refusals.value, [masStoreId]: null };
+    }
+
+    // MAS store id -> why MKF refused to simulate, and the designSignature it refused; null once a simulation starts.
+    const refusals = ref({});
+
+    function simulationRefused(masStoreId, signature, message) {
+        refusals.value = { ...refusals.value, [masStoreId]: { signature, message } };
+    }
+
+    /** The engine's reason for not simulating the design on screen, or null (ABT #3680). */
+    function refusalOf(masStoreId, mas) {
+        const refusal = refusals.value[masStoreId];
+        return refusal != null && refusal.signature === designSignature(mas) ? refusal.message : null;
     }
 
     /** `signature`: the design the outputs now held are for; null when the simulation failed and left none. */
@@ -84,5 +98,5 @@ export const useSimulationFindingsStore = defineStore("simulationFindings", () =
         return (simulating.value[masStoreId] ?? 0) > 0 ? 'simulating' : 'stale';
     }
 
-    return { findingsByMas, set, clear, of, answered, lossesBeforeHold, lossesBeforeHoldSet, lossesBeforeHoldOf, simulatedFor, simulating, simulationStarted, simulationEnded, outputsState };
+    return { findingsByMas, set, clear, of, answered, lossesBeforeHold, lossesBeforeHoldSet, lossesBeforeHoldOf, simulatedFor, simulating, simulationStarted, simulationEnded, outputsState, refusals, simulationRefused, refusalOf };
 });

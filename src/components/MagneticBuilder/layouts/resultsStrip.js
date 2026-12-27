@@ -12,6 +12,7 @@
  * the findings and the box, so the cells can be checked without a browser.
  */
 import { describeCoreHold } from '../coreHold.js'
+import { peakFluxDensityOf } from '../Core/ownMaterial.js'
 
 /** The cells of the strip, in the order they are shown. */
 export const ResultCell = Object.freeze({
@@ -131,12 +132,10 @@ export function resultCells(mas, operatingPointIndex, findings, maximumDimension
     const hold = describeCoreHold(coreLosses) ?? (heldFinding == null ? null : { full: heldFinding.message, lossesBeforeHold });
     // On a held core the flux is computed on a core that has lost its permeability, far below the design's: not shown.
     let peak = null;
-    if (coreLosses != null && hold == null) {
-        peak = coreLosses.magneticFluxDensity?.processed?.peak;
-        if (typeof peak !== 'number') throw new Error('The engine\'s core losses have no peak flux density');
-    }
+    if (coreLosses != null && hold == null) peak = peakFluxDensityOf(coreLosses, mas.magnetic.core.functionalDescription);
     const peakCell = cell(ResultCell.PeakFluxDensity, ResultQuantity.FluxDensity, peak, {
-        note: peak == null ? null : 'In the core, the bias of a direct current included',
+        note: peak != null ? 'In the core, the bias of a direct current included'
+            : coreLosses != null && hold == null ? 'The engine states none for this core: its pieces have different sections, each with its own flux density' : null,
     });
     if (hold != null) peakCell.danger = hold.full;
     cells.push(peakCell);

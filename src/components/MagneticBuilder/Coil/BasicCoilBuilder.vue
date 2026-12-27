@@ -1,4 +1,5 @@
 <script setup>
+import { withOwnMaterial } from '../Core/ownMaterial.js'
 import BasicCoilSelector from './BasicCoilSelector.vue'
 import PlanarCoilSelector from './PlanarCoilSelector.vue'
 import { deepCopy } from '/WebSharedComponents/assets/js/utils.js'
@@ -156,8 +157,9 @@ export default {
                         // If coreMaterialProcessed, update MAS with full material object
                         if (name == "coreMaterialProcessed" && args[1]) {
                             const coreMaterial = args[1];
-                            if (this.masStore?.mas?.magnetic?.core?.functionalDescription) {
-                                this.masStore.mas.magnetic.core.functionalDescription.material = coreMaterial;
+                            const functionalDescription = this.masStore?.mas?.magnetic?.core?.functionalDescription;
+                            if (functionalDescription) {
+                                functionalDescription.material = withOwnMaterial(functionalDescription, coreMaterial);
                             }
                         }
                         // Skip plot on coreProcessed if bobbin regen is pending —

@@ -21,6 +21,7 @@ import { describeCoreHold } from '../coreHold.js'
 import { coreInfoModels } from '../Core/coreInfoModels.js'
 import { currentSignRefusalOf, CurrentSignCalculation } from '/WebSharedComponents/assets/js/currentSignRefusal.js'
 import * as windingFit from './windingFit.js'
+import { simulationNeedOf } from '../layouts/benchStructure.js'
 
 export default {
     // The bench's Numbers tab: names in full (see DimensionReadOnly).
@@ -104,8 +105,8 @@ export default {
         }
     },
     computed: {
-        noOperatingPoints() {
-            return !(this.masStore.mas.inputs?.operatingPoints?.length > 0);
+        simulationNeed() {
+            return simulationNeedOf(this.masStore.mas);
         },
         simulationErrorShort() {
             return engineMessageFirstSentence(this.simulationError);
@@ -441,9 +442,10 @@ export default {
                 return;
             }
             
-            if (this.noOperatingPoints) {
-                // A design started empty on the bench has no operating point yet; MKF simulates a design at its
-                // operating points, so there is nothing to compute (ABT #3511). The bench's results strip says what to add.
+            if (this.simulationNeed != null) {
+                // A design started empty on the bench has no operating point yet (ABT #3511), or a semi-shielded drum
+                // has no complete shell material (ABT #3680): MKF has nothing to compute with. The bench's results strip
+                // and the core panel say what to give.
                 useSimulationFindingsStore().clear(this.masStore.$id);
                 this.setSimulationError('');
                 this.loading = false;
@@ -560,6 +562,7 @@ export default {
                         // Show the real MKF error in the panel — a console-only
                         // error made simulation failures look like a silent hang.
                         this.setSimulationError(error?.message || String(error), currentSignRefusal);
+                        useSimulationFindingsStore().simulationRefused(this.masStore.$id, simulatedDesign, error?.message || String(error));
                         this.dataUptoDate = false;
                         // The stored outputs were computed for an earlier state of this
                         // design (a loaded file's, or the last edit's). Kept, they read as

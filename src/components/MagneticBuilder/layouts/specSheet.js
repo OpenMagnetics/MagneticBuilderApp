@@ -268,6 +268,18 @@ export function engineCheckRows(mas, findings) {
 }
 
 /**
+ * The fit row of a design that cannot be simulated yet, from MKF's calculate_fit_problems (fitProblems.js), which needs no
+ * simulation. `counts` says what does not fit.
+ */
+export function unsimulatedFitRow(problems, counts) {
+    const [check] = ENGINE_CHECKS.filter(({ key }) => key === EngineCheck.Fit);
+    if (!problems.windingFits || problems.copperOverlaps.length > 0 || problems.turnsOutsideWindow.length > 0) {
+        return { key: check.key, name: 'The coil does not fit', part: check.part, view: BenchView.FitProblems, verdict: Verdict.Fail, detail: counts };
+    }
+    return { key: check.key, name: check.name, part: check.part, view: null, verdict: Verdict.Pass, detail: check.passes };
+}
+
+/**
  * How far a requirement's value is from its nearest limit, as a share of that limit: { share, side } with side 'minimum' or
  * 'maximum', negative when the limit is broken; null with no value or no limit. For reading only: the verdict is MKF's.
  */

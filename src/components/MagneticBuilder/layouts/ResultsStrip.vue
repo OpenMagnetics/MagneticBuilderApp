@@ -3,6 +3,7 @@ import { useTaskQueueStore } from '../../../stores/taskQueue'
 import { useSimulationFindingsStore } from '../../../stores/simulationFindings'
 import { formatInductance, formatMagneticFluxDensity, formatPower, formatTemperature } from '/WebSharedComponents/assets/js/utils.js'
 import { resultCells, ResultQuantity } from './resultsStrip.js'
+import { SimulationNeeds, simulationNeedOf } from './benchStructure.js'
 
 /**
  * The bench's results strip (design-flow plan 1, P4): the last simulation's magnetizing and leakage
@@ -42,12 +43,17 @@ export default {
             findingsStore: useSimulationFindingsStore(),
             maximumDimensions: null,
             dimensionsError: null,
+            SimulationNeeds,
         };
     },
     computed: {
-        /** A design started empty has no operating point, so nothing is simulated (ABT #3511). */
-        noOperatingPoints() {
-            return !(this.masStore.mas?.inputs?.operatingPoints?.length > 0);
+        /** Why nothing is simulated: a design started empty has no operating point (ABT #3511), a shell no material (ABT #3680). */
+        need() {
+            return simulationNeedOf(this.masStore.mas);
+        },
+        /** Whether the engine refused to simulate this design; its reason is a row of the spec sheet. */
+        refused() {
+            return this.findingsStore.refusalOf(this.masStore.$id, this.masStore.mas) != null;
         },
         outputsState() {
             return this.findingsStore.outputsState(this.masStore.$id, this.masStore.mas);
@@ -99,7 +105,7 @@ export default {
 
 <template>
     <div class="rstrip-frame">
-    <div class="rstrip" :class="{ 'rstrip-busy': outputsState === 'simulating' }" :data-cy="dataTestLabel + '-Bench-Results'" :data-outputs="outputsState" aria-label="Results, read only">
+    <div class="rstrip" :class="{ 'rstrip-busy': outputsState === 'simulating' }" :style="{ '--rstrip-cells': cells.length }" :data-cy="dataTestLabel + '-Bench-Results'" :data-outputs="outputsState" aria-label="Results, read only">
         <div
             v-for="cell in cells"
             :key="cell.key"
@@ -113,15 +119,22 @@ export default {
             <b class="rstrip-value" :data-cy="dataTestLabel + '-Bench-Results-' + cell.key + '-value'">{{ cell.shown }}</b>
             <span v-if="cell.under != null" class="rstrip-under" :data-cy="dataTestLabel + '-Bench-Results-' + cell.key + '-ambient'">{{ cell.under }}</span>
         </div>
-        <p v-if="noOperatingPoints" class="rstrip-note" role="status" :data-cy="dataTestLabel + '-Bench-Results-no-operating-point'">
+        <p v-if="need === SimulationNeeds.OperatingPoint" class="rstrip-note" role="status" :data-cy="dataTestLabel + '-Bench-Results-no-operating-point'">
             No numbers yet: the design has no operating point to simulate. Add one in Specify, under operating points.
+        </p>
+        <p v-else-if="need === SimulationNeeds.ShellMaterial" class="rstrip-note" role="status" :data-cy="dataTestLabel + '-Bench-Results-no-shell-material'">
+            No numbers yet: the flux of this drum returns through its shell, and the shell has no complete material.
+        </p>
+        <p v-else-if="refused" class="rstrip-note" role="status" :data-cy="dataTestLabel + '-Bench-Results-refused'">
+            No numbers: the engine could not simulate this design. The spec sheet gives its reason.
         </p>
     </div>
     </div>
 </template>
 
 <style scoped>
-/* Every value is shown whole (ABT #3276): the cells are one row where all of them fit, and two rows of four elsewhere.
+/* Every value is shown whole (ABT #3276): the cells are one row where all of them fit, rows of four
+   elsewhere, and of three on a phone. The last cell fills its row: a single winding has seven cells, not eight.
    The 1px gap over the rule colour draws the lines between cells in both rows. */
 .rstrip-frame {
     flex: none;
@@ -134,11 +147,6 @@ export default {
     border-top: 1px solid var(--p-gray-800);
     background: var(--p-gray-800);
 }
-@container (min-width: 47rem) {
-    .rstrip {
-        grid-template-columns: repeat(8, auto);
-    }
-}
 .rstrip-note {
     grid-column: 1 / -1;
     margin: 0;
@@ -150,6 +158,31 @@ export default {
 .rstrip-cell {
     padding: 0.4rem 0.6rem;
     background: var(--p-dark);
+}
+.rstrip-cell:last-of-type:nth-child(4n + 3) {
+    grid-column: span 2;
+}
+@container (max-width: 30rem) {
+    .rstrip {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+    .rstrip-cell:last-of-type:nth-child(n) {
+        grid-column: auto;
+    }
+    .rstrip-cell:last-of-type:nth-child(3n + 2) {
+        grid-column: span 2;
+    }
+    .rstrip-cell:last-of-type:nth-child(3n + 1) {
+        grid-column: span 3;
+    }
+}
+@container (min-width: 47rem) {
+    .rstrip {
+        grid-template-columns: repeat(var(--rstrip-cells), auto);
+    }
+    .rstrip-cell:last-of-type:nth-child(n) {
+        grid-column: auto;
+    }
 }
 .rstrip-title {
     display: block;

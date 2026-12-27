@@ -2,11 +2,13 @@
 import { useTaskQueueStore } from '../../../stores/taskQueue'
 import { useSimulationFindingsStore } from '../../../stores/simulationFindings'
 import { useCoilRefusalsStore } from '../../../stores/coilRefusals'
-import { BenchPart } from './benchStructure.js'
+import { BenchPart, simulationNeedOf } from './benchStructure.js'
+import { judgeFit, fitCounts } from './fitProblems.js'
+import { engineMessageInFull } from '../engineMessage.js'
 import { formatUnit, formatTemperature } from '/WebSharedComponents/assets/js/utils.js'
 import { formatInUnitSystem } from '/WebSharedComponents/assets/js/units.js'
 import {
-    Verdict, requirementRows, requirementVerdict, findingRows, conditionRows, engineCheckRows, marginToLimit, checkKey, verdictCounts, groupRows,
+    Verdict, EngineCheck, requirementRows, requirementVerdict, findingRows, conditionRows, engineCheckRows, unsimulatedFitRow, marginToLimit, checkKey, verdictCounts, groupRows,
 } from './specSheet.js'
 
 /**
@@ -78,6 +80,9 @@ export default {
             checkError: null,
             maximumDimensions: null,
             dimensionsError: null,
+            // MKF's fit problems of a design that cannot be simulated yet (no simulation to find them).
+            fit: null,
+            fitError: null,
         };
     },
     computed: {
@@ -109,6 +114,18 @@ export default {
                 statements: [{ operatingPointName: null, message: refusal.message }],
                 value: '',
             }));
+            // A design MKF could not simulate has no results to check: said as a failing row, not as "waiting" (ABT #3680).
+            const refusedSimulation = this.findingsStore.refusalOf(this.masStore.$id, this.masStore.mas);
+            if (refusedSimulation != null) {
+                refusals.push({
+                    id: 'refused-simulation',
+                    name: 'The engine could not simulate this design',
+                    part: null,
+                    verdict: Verdict.Fail,
+                    statements: [{ operatingPointName: null, message: engineMessageInFull(refusedSimulation) }],
+                    value: '',
+                });
+            }
             const raw = this.outputsCurrent && this.findingsStore.answered(this.masStore.$id) ? this.findingsStore.of(this.masStore.$id) : null;
             const findings = conditionRows(findingRows(raw ?? [], this.masStore.mas)).map((finding, i) => ({
                 id: `finding-${i}`,
@@ -123,7 +140,7 @@ export default {
             const wound = this.masStore.mas?.magnetic?.coil?.turnsDescription != null;
             const checks = !wound ? [] : engineCheckRows(this.outputsCurrent ? this.masStore.mas : null, raw)
                 // A refused coil has no fit to pass: its own row says why.
-                .filter((check) => refusals.length === 0 || check.part !== BenchPart.Arrangement)
+                .filter((check) => this.coilRefusalsStore.of(this.masStore.$id).length === 0 || check.part !== BenchPart.Arrangement)
                 .map((check) => ({
                     id: `check-${check.key}`,
                     name: check.name,
@@ -132,7 +149,21 @@ export default {
                     statements: [{ operatingPointName: null, message: check.detail }],
                     value: check.value == null ? '' : formatQuantity(check.value, check.unit),
                 }));
+            const fitCheck = checks.find((check) => check.id === `check-${EngineCheck.Fit}`);
+            if (this.unsimulatedFitSignature != null && fitCheck != null) {
+                if (this.fit != null) {
+                    const { name, part, view, verdict, detail } = unsimulatedFitRow(this.fit, fitCounts(this.fit));
+                    Object.assign(fitCheck, { name, part, view, verdict, statements: [{ operatingPointName: null, message: detail }] });
+                }
+                else fitCheck.statements = [{ operatingPointName: null, message: this.fitError == null ? 'Judging the fit...' : `The engine could not judge the fit: ${this.fitError}` }];
+            }
             return [...refusals, ...findings, ...requirements, ...checks];
+        },
+        /** A wound coil whose design lacks what a simulation needs: its fit is judged on its own (ABT #3680). */
+        unsimulatedFitSignature() {
+            const { mas } = this.masStore;
+            if (mas?.magnetic?.coil?.turnsDescription == null || mas.magnetic.core?.processedDescription == null || simulationNeedOf(mas) == null) return null;
+            return JSON.stringify({ magnetic: mas.magnetic, realWinding: this.$settingsStore.magneticBuilderSettings.useRealWindingGeometry });
         },
         groups() {
             return groupRows(this.rows);
@@ -161,6 +192,7 @@ export default {
         },
         checkSignature: { handler: 'runChecks', immediate: true },
         dimensionsSignature: { handler: 'fetchDimensions', immediate: true },
+        unsimulatedFitSignature: { handler: 'fetchFit', immediate: true },
     },
     methods: {
         requirementDetail(row) {
@@ -195,6 +227,18 @@ export default {
                 this.checkError = null;
             } catch (error) {
                 this.checkError = `The engine could not check a requirement: ${error?.message ?? String(error)}`;
+            }
+        },
+        async fetchFit(signature) {
+            this.fit = null;
+            this.fitError = null;
+            if (signature == null) return;
+            const { magnetic, realWinding } = JSON.parse(signature);
+            try {
+                const fit = await judgeFit(magnetic, realWinding);
+                if (signature === this.unsimulatedFitSignature) this.fit = fit;
+            } catch (error) {
+                if (signature === this.unsimulatedFitSignature) this.fitError = error?.message ?? String(error);
             }
         },
         async fetchDimensions(signature) {

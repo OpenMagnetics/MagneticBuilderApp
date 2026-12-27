@@ -26,7 +26,7 @@ import { currentSignRefusalOf, CurrentSignCalculation } from '/WebSharedComponen
 // In the plain block, not <script setup>: methods below call it, and an Options
 // API method cannot see a <script setup> binding.
 import { applyAdvisedCore } from './applyAdvisedCore.js'
-import { shellMaterialIncompleteMessage } from './shellMaterial.js'
+import { isSemishieldedDrum as isSemishieldedDrumCore, shellMaterialIncompleteMessage, shellMaterialNameOf } from './shellMaterial.js'
 import { CONFIGURABLE_SHAPES, configurableFamilyOf } from './configurableShapes.js'
 import { NO_MAGNETIC_MATERIAL, ownMaterial, postMaterialName } from './ownMaterial.js'
 
@@ -34,7 +34,7 @@ const SAME_AS_BODY = 'sameAsBody';
 
 export default {
     // A <script setup> component is closed to its parent: what the bench's next step asks for is opened here (ABT #3920).
-    expose: ['adviseCoreRequested'],
+    expose: ['adviseCoreRequested', 'defineShellMaterial'],
     emits: ['customizeCore', 'gappingUpdated', 'coreProcessed', 'coreProcessingStarted'],
     props: {
         /**
@@ -258,8 +258,7 @@ export default {
             return options;
         },
         isSemishieldedDrum() {
-            const shape = this.masStore.mas.magnetic.core?.functionalDescription?.shape;
-            return shape != null && typeof shape !== 'string' && shape.family === 'drumSemishielded';
+            return isSemishieldedDrumCore(this.masStore.mas.magnetic.core?.functionalDescription);
         },
         /**
          * The shell material a semi-shielded drum carries: functionalDescription.material[1], a core material
@@ -267,20 +266,7 @@ export default {
          * Older designs carry it as a deprecated magneticEpoxy coating naming it, which MKF still reads.
          */
         shellMaterialName() {
-            const functionalDescription = this.masStore.mas.magnetic.core?.functionalDescription;
-            if (functionalDescription == null) return null;
-            const material = functionalDescription.material;
-            if (Array.isArray(material) && material.length > 1) {
-                const shell = material[1];
-                const name = typeof shell === 'string' ? shell : shell?.name;
-                if (name != null && name !== '') return name;
-            }
-            const coating = functionalDescription.coating;
-            if (coating != null && typeof coating !== 'string' && coating.type === 'magneticEpoxy'
-                && typeof coating.material === 'string' && coating.material !== '') {
-                return coating.material;
-            }
-            return null;
+            return shellMaterialNameOf(this.masStore.mas.magnetic.core?.functionalDescription);
         },
         /**
          * A semi-shielded drum's return path is its magnetic-epoxy shell, a second material. MKF computes

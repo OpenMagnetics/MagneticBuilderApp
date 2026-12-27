@@ -623,8 +623,9 @@ export default {
                             :textColor="$styleStore.magneticBuilder.inputTextColor"
                         />
                     </div>
-                    <!-- On a held core B is computed on the paramagnetic (mu_r = 1) core, far below the design's: hidden, the core-losses error says why. -->
-                    <div class="coreinfo-cell" v-if="coreHold == null">
+                    <!-- On a held core B is computed on the paramagnetic (mu_r = 1) core, far below the design's: hidden, the core-losses error says why.
+                         A core of pieces with their own flux densities has none to show. -->
+                    <div class="coreinfo-cell" v-if="coreHold == null && coreLossesData.magneticFluxDensityPeak !== null">
                         <DimensionReadOnly 
                             v-tooltip="coreSaturatesFinding?.message ?? tooltipsMagneticBuilder.magneticFluxDensityPeak"
                             class="text-left"
@@ -771,7 +772,7 @@ export default {
                         :textColor="coreLossesWarning != null ? $styleStore.magneticBuilder.inputLabelDangerBgColor : $styleStore.magneticBuilder.inputTextColor"
                     />
                     <!-- Computed on the held (paramagnetic) core: hidden with the losses. -->
-                    <DimensionReadOnly v-if="coreHold == null"
+                    <DimensionReadOnly v-if="coreHold == null && coreTemperatureDependantParametersData.saturationProportion !== null"
                         v-tooltip="tooltipsMagneticBuilder.saturationProportion"
                         class="text-left pl-4 pr-4"
                         :name="'Saturation Proportion'"

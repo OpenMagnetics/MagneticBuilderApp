@@ -1,5 +1,5 @@
 <script>
-import { waitForMkf, updateEngineSettings } from '/WebSharedComponents/assets/js/mkfRuntime.js'
+import { judgeFit, fitCounts } from './fitProblems.js'
 
 /**
  * The fit problems of the design on the bench (design-flow P10): MKF's judgement of the copper that does not fit
@@ -75,23 +75,18 @@ export default {
         signature: { handler: 'judge', immediate: true },
     },
     methods: {
+        fitCounts,
         async judge(signature) {
             this.problems = null;
             this.error = null;
             if (signature == null) return;
-            const mkf = await waitForMkf();
-            if (typeof mkf.calculate_fit_problems !== 'function') {
-                this.error = 'This engine cannot judge the fit (calculate_fit_problems): it needs a newer engine';
-                return;
-            }
             const { magnetic, realWinding } = JSON.parse(signature);
-            await updateEngineSettings(mkf, (settings) => {
-                settings.coilUseRealWindingGeometry = realWinding;
-            });
-            const result = await mkf.calculate_fit_problems(JSON.stringify(magnetic));
-            if (signature !== this.signature) return;
-            if (typeof result === 'string' && result.startsWith('Exception')) this.error = result.replace(/^Exception:\s*/, '');
-            else this.problems = JSON.parse(result);
+            try {
+                const problems = await judgeFit(magnetic, realWinding);
+                if (signature === this.signature) this.problems = problems;
+            } catch (error) {
+                if (signature === this.signature) this.error = error?.message ?? String(error);
+            }
         },
     },
 }
@@ -106,7 +101,7 @@ export default {
             <p class="fit-summary" :data-cy="dataTestLabel + '-summary'" :data-fits="problems.windingFits" :data-count="lines.length">
                 <template v-if="lines.length === 0 && problems.windingFits">The copper fits: no turns overlap and none is outside the window.</template>
                 <template v-else-if="lines.length === 0">The winding as described does not fit its window; the drawing says why.</template>
-                <template v-else>{{ problems.copperOverlaps.length }} {{ problems.copperOverlaps.length === 1 ? 'overlap' : 'overlaps' }} and {{ problems.turnsOutsideWindow.length }} {{ problems.turnsOutsideWindow.length === 1 ? 'turn' : 'turns' }} outside the window. The drawing paints them red.</template>
+                <template v-else>{{ fitCounts(problems) }}. The drawing paints them red.</template>
             </p>
             <ul v-if="lines.length > 0" class="fit-list">
                 <li v-for="line in lines" :key="line.key" :data-cy="dataTestLabel + '-' + line.key">{{ line.text }}</li>

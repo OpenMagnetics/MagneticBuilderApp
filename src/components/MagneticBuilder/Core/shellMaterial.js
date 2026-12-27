@@ -69,6 +69,48 @@ export function shellMaterialMissingData(material) {
     return missing;
 }
 
+/** Whether a core has the shell material it needs: only a semi-shielded drum needs one. */
+export const ShellStatus = Object.freeze({
+    NotNeeded: 'notNeeded',
+    Missing: 'missing',
+    // Named, without all the data the engine needs of it (shellMaterialMissingData).
+    Incomplete: 'incomplete',
+    Given: 'given',
+});
+
+/**
+ * The name of the shell material a core carries, or null: functionalDescription.material[1], or in older designs the
+ * deprecated magneticEpoxy coating naming it, which MKF still reads.
+ */
+export function shellMaterialNameOf(functionalDescription) {
+    if (functionalDescription == null) return null;
+    const material = functionalDescription.material;
+    if (Array.isArray(material) && material.length > 1) {
+        const name = typeof material[1] === 'string' ? material[1] : material[1]?.name;
+        if (name != null && name !== '') return name;
+    }
+    const coating = functionalDescription.coating;
+    if (coating != null && typeof coating !== 'string' && coating.type === 'magneticEpoxy'
+        && typeof coating.material === 'string' && coating.material !== '') {
+        return coating.material;
+    }
+    return null;
+}
+
+export function isSemishieldedDrum(functionalDescription) {
+    const shape = functionalDescription?.shape;
+    return shape != null && typeof shape !== 'string' && shape.family === 'drumSemishielded';
+}
+
+/** The core's shell material status (ShellStatus). MKF computes nothing for a semi-shielded drum until it is Given. */
+export function shellStatusOf(functionalDescription) {
+    if (!isSemishieldedDrum(functionalDescription)) return ShellStatus.NotNeeded;
+    if (shellMaterialNameOf(functionalDescription) == null) return ShellStatus.Missing;
+    const material = functionalDescription.material;
+    if (Array.isArray(material) && material.length > 1 && shellMaterialMissingData(material[1]).length > 0) return ShellStatus.Incomplete;
+    return ShellStatus.Given;
+}
+
 /** The message shown while a shell lacks data, or null when it has all the engine needs to start. */
 export function shellMaterialIncompleteMessage(material) {
     const missing = shellMaterialMissingData(material);
