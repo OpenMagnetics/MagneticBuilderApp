@@ -6,6 +6,7 @@ import { Convert as MasConvert } from '/WebSharedComponents/assets/ts/MAS.ts'
 import { useSettingsStore } from './settings'
 import { unitSystem } from '/WebSharedComponents/assets/js/units.js'
 import { useInventoryStore } from './inventory'
+import { requireInventoryInEngine } from './inventoryInEngine.js'
 import { requireAdviserExcitations, requireCoreAdviseMode } from '/WebSharedComponents/assets/js/adviserInputs.js'
 import { describeFailure } from '/WebSharedComponents/assets/js/noticeText.js'
 import { ownMaterialIndex, peakFluxDensityOf } from '../components/MagneticBuilder/Core/ownMaterial.js'
@@ -1232,6 +1233,10 @@ export const useTaskQueueStore = defineStore('magneticBuilderTaskQueue', {
             // written, so no other settings writer can change them in between (ABT #1660).
             // It winds its candidates with the coil adviser, so the wire standard is set too.
             const preferredWireStandard = this.preferredWireStandard();
+            // Limited to the user's inventory, as the coil adviser is (callCalculateAdvisedCoil).
+            const onlyInventory = useInventoryStore().scope === 'only';
+            if (onlyInventory) await requireInventoryInEngine(mkf);
+            const search = [JSON.stringify(inputsClean), JSON.stringify(coreAdviserWeights), count, coreAdviseMode];
             const result = await updateEngineSettings(mkf, (settings) => {
                 // Preferred core manufacturer (ABT #1099): the adviser searches that
                 // maker's materials first (a tiebreak in MKF, never a gate — with
@@ -1299,7 +1304,7 @@ export const useTaskQueueStore = defineStore('magneticBuilderTaskQueue', {
                     throw new Error('Engine settings do not expose preferredWireStandard: libMKF is older than the wire-standard preference (ABT #1110)');
                 }
                 settings.preferredWireStandard = preferredWireStandard;
-            }, () => mkf.calculate_advised_cores(JSON.stringify(inputsClean), JSON.stringify(coreAdviserWeights), count, coreAdviseMode));
+            }, () => (onlyInventory ? mkf.calculate_advised_cores_with_context(...search, '{}', true) : mkf.calculate_advised_cores(...search)));
 
             if (result.startsWith("Exception")) {
                 throw new Error(result);
@@ -2099,9 +2104,7 @@ export const useTaskQueueStore = defineStore('magneticBuilderTaskQueue', {
         async callCalculateAdvisedCoil(mkf, advisePayload) {
             const inventoryStore = useInventoryStore();
             if (inventoryStore.scope === 'only') {
-                if (!inventoryStore.engineContextLoaded) {
-                    throw new Error("Adviser scope is 'only my inventory' but your inventory could not be loaded into the engine — sign in again or reload the page (see console for the original error).");
-                }
+                await requireInventoryInEngine(mkf);
                 return await this.withPreferredWireStandard(mkf, () => mkf.calculate_advised_coil_with_context(advisePayload, true));
             }
             return await this.withPreferredWireStandard(mkf, () => mkf.calculate_advised_coil(advisePayload));
