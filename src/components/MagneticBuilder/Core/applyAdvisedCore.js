@@ -49,7 +49,7 @@ export async function applyAdvisedCore({ masStore, taskQueueStore, historyStore,
     // inductance and losses on that action. Adopting a core without it left Core
     // Info 'Outdated' with zeros until something else changed.
     if (masStore.mas.magnetic.core.processedDescription?.effectiveParameters == null) {
-        await taskQueueStore.processCore(masStore.mas.magnetic.core);
+        await taskQueueStore.processCore(masStore.mas.magnetic.core, masStore.mas.magnetic.coil);
     }
     else {
         taskQueueStore.coreProcessed(true, masStore.mas.magnetic.core);

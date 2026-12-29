@@ -1,5 +1,6 @@
 import { defineStore } from 'pinia'
 import { ref, computed } from 'vue'
+import { deepCopy } from '/WebSharedComponents/assets/js/utils.js'
 
 // Winding Studio session state (feature branch; removable with the
 // WindingStudio/ folder). Hand-drawn ("pinned") section rectangles ride every
@@ -71,7 +72,25 @@ export const useWindingStudioStore = defineStore("windingStudio", () => {
         customSectionRects.value = kept;
     }
 
+    /** What the next wind takes from here, for the undo history (ABT #3863). */
+    function snapshot() {
+        return deepCopy({
+            customSectionRects: customSectionRects.value,
+            compactEnabled: compactEnabled.value,
+            windingStyleOverrides: windingStyleOverrides.value,
+        });
+    }
+
+    function restore(state) {
+        const copy = deepCopy(state);
+        customSectionRects.value = copy.customSectionRects;
+        compactEnabled.value = copy.compactEnabled;
+        windingStyleOverrides.value = copy.windingStyleOverrides;
+    }
+
     return {
+        snapshot,
+        restore,
         customSectionRects,
         compactEnabled,
         customSectionCount,

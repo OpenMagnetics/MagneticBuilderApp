@@ -1,5 +1,5 @@
 import { defineStore } from 'pinia'
-import { waitForMkf, isWorkerMode, applyRealWindingGeometrySetting, updateEngineSettings, queueEngineSettingsTask } from '/WebSharedComponents/assets/js/mkfRuntime'
+import { waitForMkf, isWorkerMode, applyRealWindingGeometrySetting, applyWindingPlacementSetting, updateEngineSettings, queueEngineSettingsTask } from '/WebSharedComponents/assets/js/mkfRuntime'
 import { checkAndFixMas, clean, withoutNulls, toTitleCase, deepCopy } from '/WebSharedComponents/assets/js/utils.js'
 import { wireMaterialDefault } from '/WebSharedComponents/assets/js/defaults.js'
 import { Convert as MasConvert } from '/WebSharedComponents/assets/ts/MAS.ts'
@@ -451,9 +451,12 @@ export const useTaskQueueStore = defineStore('magneticBuilderTaskQueue', {
         coreProcessed(success = true, dataOrMessage = '') {
         },
 
-        async processCore(core) {
+        // `coil`: the coil this core belongs to, whose windings may sit on other legs; null for a core on its own.
+        async processCore(core, coil) {
+            if (coil === undefined) throw new Error('processCore needs the coil of the core, or null for a core on its own');
             const mkf = await waitForMkf();
             await mkf.ready;
+            await applyWindingPlacementSetting(mkf, coil);
 
             // Process a COPY and swap the results in at the end. Callers pass the
             // store's live core; nulling its processed/geometrical description here

@@ -30,6 +30,11 @@ export default {
             type: Object,
             required: true,
         },
+        // The coil of the design, whose windings may sit on other legs; null for a core on its own.
+        coil: {
+            type: Object,
+            default: null,
+        },
         inputs: {
             type: Object,
             required: true,
@@ -111,7 +116,7 @@ export default {
                     this.calculateData();
                 }
                 else {
-                    this.taskQueueStore.processCore(this.core).then((core) => {
+                    this.taskQueueStore.processCore(this.core, this.coil).then((core) => {
                         this.core.functionalDescription = core.functionalDescription;
                         this.core.processedDescription = core.processedDescription;
                         this.core.geometricalDescription = core.geometricalDescription;
@@ -304,7 +309,7 @@ export default {
         processCore() {
             this.dataUpToDate = false;
             this.checkCollisions();
-            this.taskQueueStore.processCore(this.core).then((core) => {
+            this.taskQueueStore.processCore(this.core, this.coil).then((core) => {
                 this.core.functionalDescription = core.functionalDescription;
                 this.core.processedDescription = core.processedDescription;
                 this.core.geometricalDescription = core.geometricalDescription;

@@ -415,6 +415,7 @@ export default {
                     // the wire and core panels ignore changes while it is on.
                     this.releaseLoadingDesignSoon();
                     this.resetProportionPerWinding(this.localData);
+                    this.localData.repetitions = 1;
                     const localDataRead = this.assignLocalData(this.masStore.mas.magnetic);
                     if (this.coilIsWound()) {
                         this.getProportionsAndPattern(this.masStore.mas.magnetic.coil);
@@ -555,6 +556,20 @@ export default {
             })
             return foundWindingIndex;
         },
+        /** The design is assembled, so edits are recorded from here on. The wait after an undo (blocked for a time) is
+         *  not ended: the wind it asks for would be recorded as an edit and take the redo steps with it. */
+        recordingEnds() {
+            if (this.historyStore.isBlockedIndefinitely()) this.historyStore.unblockAdditions();
+        },
+        /** Sets the pattern and how often it repeats from the coil's sections, e.g. 1212 as 12 twice (ABT #3863). */
+        setPatternFromSections(sections) {
+            const isRepeated = (length) => sections.length % length === 0
+                && [...sections].every((digit, index) => digit === sections[index % length]);
+            let length = 1;
+            while (length < sections.length && !isRepeated(length)) length += 1;
+            this.localData.pattern = sections.slice(0, length);
+            this.localData.repetitions = sections.length === 0 ? 1 : sections.length / length;
+        },
         getProportionsAndPattern(coil) {
             if (coil.sectionsDescription != null) {
                 const proportionsBobbin = effectiveBobbin(coil.bobbin);
@@ -567,11 +582,11 @@ export default {
                 })
 
                 let windingDimensionsTotal = 0;
-                this.localData.pattern = "";
+                let sections = "";
                 coil.sectionsDescription.forEach((section) => {
                     if (section.type == "conduction") {
                         const windingIndex = this.getWindingIndex(coil, section.partialWindings[0].winding);
-                        this.localData.pattern += String(windingIndex + 1)
+                        sections += String(windingIndex + 1)
                         // Append wound_with partner indices so the backend wind() sees
                         // ALL real windings, not just the "main" winding of each shared
                         // section. Otherwise center-tap secondaries (e.g. AHB Sb, Push-Pull
@@ -581,7 +596,7 @@ export default {
                         partners.forEach((partnerName) => {
                             const partnerIndex = this.getWindingIndex(coil, partnerName);
                             if (partnerIndex != null && partnerIndex !== windingIndex) {
-                                this.localData.pattern += String(partnerIndex + 1);
+                                sections += String(partnerIndex + 1);
                             }
                         });
                         // Distribute this section's dimension across ALL partial windings
@@ -611,6 +626,7 @@ export default {
                         });
                     }
                 })
+                this.setPatternFromSections(sections);
                 // Whole percents that add up to exactly 100 (largest remainder). Each
                 // one rounded on its own could add up to 101, and the proportions input
                 // then took the excess out of the other windings (38/14/24/25 came back
@@ -1110,10 +1126,13 @@ export default {
                 const existingBobbin = this.masStore.mas.magnetic.coil.bobbin;
                 this.masStore.mas.magnetic.coil = rewound;
                 this.masStore.mas.magnetic.coil.bobbin = existingBobbin;
-                this.historyStore.unblockAdditions();
+                this.recordingEnds();
+                const gesture = `studio:rect:${sectionName}`;
                 // Coalesced: successive reshapes of the same section collapse
                 // into one undo step (the pre-gesture state stays one step back).
-                this.historyStore.addToHistory(this.masStore.mas, `studio:rect:${sectionName}`);
+                this.historyStore.addToHistory(this.masStore.mas, gesture);
+                // The new margins ask for a full wind next, which is the same step (ABT #3863).
+                this._studioGestureKey = gesture;
             }
             catch (error) {
                 console.error(error);
@@ -1204,7 +1223,7 @@ export default {
                 //    pending bobbin regeneration so the coreProcessed subscriber does
                 //    not fire an interim wind with the stale placement.
                 this.taskQueueStore.bobbinRegenerationPending = true;
-                const core = await this.taskQueueStore.processCore(deepCopy(this.masStore.mas.magnetic.core));
+                const core = await this.taskQueueStore.processCore(deepCopy(this.masStore.mas.magnetic.core), this.masStore.mas.magnetic.coil);
                 this.masStore.mas.magnetic.core = core;
 
                 // 3. Map the dropped leg to its winding window.
@@ -1273,7 +1292,7 @@ export default {
                 //    the pending bobbin regeneration so the coreProcessed subscriber
                 //    does not fire an interim wind with the stale placement.
                 this.taskQueueStore.bobbinRegenerationPending = true;
-                const core = await this.taskQueueStore.processCore(deepCopy(this.masStore.mas.magnetic.core));
+                const core = await this.taskQueueStore.processCore(deepCopy(this.masStore.mas.magnetic.core), this.masStore.mas.magnetic.coil);
                 this.masStore.mas.magnetic.core = core;
 
                 // 3. Ad-hoc lateral part: generate the simple bobbin for the whole
@@ -1555,7 +1574,7 @@ export default {
 
                         // Unblock FIRST so addToHistory succeeds — during initial
                         // mount and file import, history is blocked until this point.
-                        this.historyStore.unblockAdditions();
+                        this.recordingEnds();
                         // Studio gestures pass a key so a flurry of re-winds from
                         // one drag coalesces into a single undo step.
                         this.historyStore.addToHistory(this.masStore.mas, this._studioGestureKey);

@@ -169,7 +169,7 @@ export default {
                 taskQueueStore.coreMaterialEditTarget = 'core';
                 masStore.mas.magnetic.core = deepCopy(this.localCore);
                 this.$stateStore.magneticBuilder.mode.core = this.$stateStore.MagneticBuilderModes.Basic;
-                taskQueueStore.processCore(masStore.mas.magnetic.core).then(() => {
+                taskQueueStore.processCore(masStore.mas.magnetic.core, masStore.mas.magnetic.coil).then(() => {
                     if (taskQueueStore.coreChangeRefusal !== '') {
                         taskQueueStore.coreChangeAccepted();
                     }
@@ -221,6 +221,7 @@ export default {
                 v-if="$stateStore.magneticBuilder.submode.core == $stateStore.MagneticBuilderCoreSubmodes.Shape"
                 :dataTestLabel="dataTestLabel + '-AdvancedCoreSelectorShape'"
                 :core="localCore"
+                :coil="masStore.mas.magnetic.coil"
                 :enableSimulation="true"
                 @errorInDimensions="errorInDimensions"
                 @renderSuccess="clearError"
@@ -229,6 +230,7 @@ export default {
                 v-if="$stateStore.magneticBuilder.submode.core == $stateStore.MagneticBuilderCoreSubmodes.Gapping"
                 :dataTestLabel="dataTestLabel + '-AdvancedCoreSelectorGapping'"
                 :core="localCore"
+                :coil="masStore.mas.magnetic.coil"
                 :inputs="masStore.mas.inputs"
                 :enableSimulation="true"
             />

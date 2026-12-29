@@ -1,10 +1,14 @@
 import { defineStore } from 'pinia'
 import { ref  } from 'vue'
 import { deepCopy  } from '/WebSharedComponents/assets/js/utils.js'
+import { useWindingStudioStore } from './windingStudio.js'
 
 export const useHistoryStore = defineStore("history", () => {
     const masHistory = ref([]);
     const historyPointer = ref(-1);
+    // What the Winding Studio held at each step of masHistory (drawn sections, compact, parallels style). A wind takes it
+    // and it is not in the design, so an undo that kept it wound the undone edit again (ABT #3863).
+    const studioHistory = [];
     let blockingRebounds = false;
     let blockingAdditions = false;
     let reboundsTimer = null;
@@ -88,6 +92,7 @@ export const useHistoryStore = defineStore("history", () => {
         // it) or a simulation writing its outputs, not an edit.
         if (this.historyPointer >= 0 &&
             designSignature(this.masHistory[this.historyPointer]) === designSignature(mas)) {
+            studioHistory[this.historyPointer] = useWindingStudioStore().snapshot();
             return
         }
         const now = Date.now();
@@ -107,6 +112,7 @@ export const useHistoryStore = defineStore("history", () => {
         lastAddedAt = now;
         if (coalesce) {
             this.masHistory[this.historyPointer] = deepCopy(mas);
+            studioHistory[this.historyPointer] = useWindingStudioStore().snapshot();
         }
         else {
             // Discard any redo entries beyond the current pointer
@@ -115,6 +121,8 @@ export const useHistoryStore = defineStore("history", () => {
             }
             this.masHistory.push(deepCopy(mas));
             this.historyPointer = this.masHistory.length - 1;
+            studioHistory.length = this.historyPointer;
+            studioHistory.push(useWindingStudioStore().snapshot());
         }
         blockingRebounds = true;
         if (reboundsTimer) clearTimeout(reboundsTimer);
@@ -127,6 +135,7 @@ export const useHistoryStore = defineStore("history", () => {
     function reset() {
         this.historyPointer = -1;
         this.masHistory = [];
+        studioHistory.length = 0;
         blockingRebounds = false;
         blockingAdditions = false;
         blockedIndefinitely = false;
@@ -185,7 +194,12 @@ export const useHistoryStore = defineStore("history", () => {
         }
     }
 
+    /** The design at the pointer was put back (back, forward): the studio's state of that step goes with it, before the
+     *  panels that listen to this action wind. */
     function historyPointerUpdated() {
+        const studio = studioHistory[this.historyPointer];
+        if (studio == null) throw new Error(`The history has no step ${this.historyPointer}`);
+        useWindingStudioStore().restore(studio);
     }
 
     return {

@@ -446,13 +446,13 @@ export default {
                     if (args[0]) {
                         const mas = args[1];
                         if (this.masStore.mas == null) {
-                            this.taskQueueStore.processCore(mas.magnetic.core);
+                            this.taskQueueStore.processCore(mas.magnetic.core, mas.magnetic.coil);
                         }
                         else {
                             const coreHash = JSON.stringify(this.masStore.mas.magnetic.core);
 
                             if (coreHash != JSON.stringify(mas.magnetic.core)) {
-                                this.taskQueueStore.processCore(mas.magnetic.core)
+                                this.taskQueueStore.processCore(mas.magnetic.core, mas.magnetic.coil)
                                     .catch((error) => this.refuseCoreChange(error));
                             }
                             else if (this.changeMadeByUser && !this.$stateStore.loadingDesign) {
@@ -627,7 +627,7 @@ export default {
                     this.forceUpdate += 1;
                     this.$nextTick(() => { this.updatingLocalData = false; });
                 } else {
-                    this.taskQueueStore.processCore(core).then((core) => {
+                    this.taskQueueStore.processCore(core, this.masStore.mas.magnetic.coil).then((core) => {
                         this.localData["numberStacks"] = deepCopy(core.functionalDescription.numberStacks);
                         this.localData["gapping"] = deepCopy(core.functionalDescription.gapping);
                         this.updatingLocalData = true;
@@ -715,7 +715,7 @@ export default {
             const body = ownMaterial(functionalDescription);
             functionalDescription.material = name === SAME_AS_BODY ? body : [name, body];
             this.$emit('coreProcessingStarted');
-            this.taskQueueStore.processCore(this.masStore.mas.magnetic.core).then((core) => {
+            this.taskQueueStore.processCore(this.masStore.mas.magnetic.core, this.masStore.mas.magnetic.coil).then((core) => {
                 this.masStore.mas.magnetic.core = core;
                 this.endCoreChange();
                 this.$emit('coreProcessed');
@@ -750,7 +750,7 @@ export default {
                 functionalDescription.coating = null;
             }
             this.$emit('coreProcessingStarted');
-            this.taskQueueStore.processCore(this.masStore.mas.magnetic.core).then((core) => {
+            this.taskQueueStore.processCore(this.masStore.mas.magnetic.core, this.masStore.mas.magnetic.coil).then((core) => {
                 this.masStore.mas.magnetic.core = core;
                 this.endCoreChange();
                 this.$emit('coreProcessed');
@@ -879,7 +879,7 @@ export default {
                 this.masStore.mas.magnetic.core.functionalDescription.gapping = gappedCore.functionalDescription.gapping;
                 this.$emit('gappingUpdated');
                 this.$emit('coreProcessingStarted');
-                const processedCore = await this.taskQueueStore.processCore(this.masStore.mas.magnetic.core);
+                const processedCore = await this.taskQueueStore.processCore(this.masStore.mas.magnetic.core, this.masStore.mas.magnetic.coil);
                 this.masStore.mas.magnetic.core = processedCore;
                 this.localData['gapping'] = deepCopy(processedCore.functionalDescription.gapping);
                 this.updatingLocalData = true;
@@ -1003,7 +1003,7 @@ export default {
                 }
                 this.masStore.mas.magnetic.core = core;
 
-                const processedCore = await this.taskQueueStore.processCore(this.masStore.mas.magnetic.core);
+                const processedCore = await this.taskQueueStore.processCore(this.masStore.mas.magnetic.core, this.masStore.mas.magnetic.coil);
                 this.localData["numberStacks"] = deepCopy(processedCore.functionalDescription.numberStacks);
                 this.localData["gapping"] = deepCopy(processedCore.functionalDescription.gapping);
                 this.updatingLocalData = true;
@@ -1027,7 +1027,7 @@ export default {
             this.masStore.mas.magnetic.core.functionalDescription.numberStacks = value;
             // Set image as outdated immediately
             this.$emit('coreProcessingStarted');
-            this.taskQueueStore.processCore(this.masStore.mas.magnetic.core).then((core) => {
+            this.taskQueueStore.processCore(this.masStore.mas.magnetic.core, this.masStore.mas.magnetic.coil).then((core) => {
                 this.masStore.mas.magnetic.core = core;
                 // Don't addToHistory here — the subsequent wind() completion
                 // will addToHistory with the fully wound coil state.
@@ -1041,7 +1041,7 @@ export default {
             this.$emit('gappingUpdated');
             // Set image as outdated immediately
             this.$emit('coreProcessingStarted');
-            this.taskQueueStore.processCore(this.masStore.mas.magnetic.core).then((core) => {
+            this.taskQueueStore.processCore(this.masStore.mas.magnetic.core, this.masStore.mas.magnetic.coil).then((core) => {
                 this.masStore.mas.magnetic.core = core;
                 // A gap change regenerates no bobbin: the change is complete here.
                 this.endCoreChange();

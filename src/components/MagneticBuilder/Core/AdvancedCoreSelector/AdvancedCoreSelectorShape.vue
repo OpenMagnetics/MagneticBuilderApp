@@ -27,6 +27,11 @@ export default {
             type: Object,
             required: true,
         },
+        // The coil of the design, whose windings may sit on other legs; null for a core on its own.
+        coil: {
+            type: Object,
+            default: null,
+        },
         enableSimulation: {
             type: Boolean,
             default: true,
@@ -395,7 +400,7 @@ export default {
         },
         calculateCoreEffectiveParameters() {
             if (this.core['functionalDescription']['shape'] != "") {
-                this.taskQueueStore.processCore(this.core);
+                this.taskQueueStore.processCore(this.core, this.coil);
             }
         },
         // ── Technical Drawing zoom/pan ──────────────────────────────────────
