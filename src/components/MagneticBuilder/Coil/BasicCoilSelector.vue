@@ -415,7 +415,6 @@ export default {
                     // the wire and core panels ignore changes while it is on.
                     this.releaseLoadingDesignSoon();
                     this.resetProportionPerWinding(this.localData);
-                    this.localData.repetitions = 1;
                     const localDataRead = this.assignLocalData(this.masStore.mas.magnetic);
                     if (this.coilIsWound()) {
                         this.getProportionsAndPattern(this.masStore.mas.magnetic.coil);
@@ -561,14 +560,14 @@ export default {
         recordingEnds() {
             if (this.historyStore.isBlockedIndefinitely()) this.historyStore.unblockAdditions();
         },
-        /** Sets the pattern and how often it repeats from the coil's sections, e.g. 1212 as 12 twice (ABT #3863). */
-        setPatternFromSections(sections) {
-            const isRepeated = (length) => sections.length % length === 0
-                && [...sections].every((digit, index) => digit === sections[index % length]);
+        /** How often the pattern repeats its shortest order: 1212 is 12 twice. */
+        patternRepeats() {
+            const { pattern } = this.localData;
+            const isRepeated = (length) => pattern.length % length === 0
+                && [...pattern].every((digit, index) => digit === pattern[index % length]);
             let length = 1;
-            while (length < sections.length && !isRepeated(length)) length += 1;
-            this.localData.pattern = sections.slice(0, length);
-            this.localData.repetitions = sections.length === 0 ? 1 : sections.length / length;
+            while (length < pattern.length && !isRepeated(length)) length += 1;
+            return pattern.length === 0 ? 0 : pattern.length / length;
         },
         getProportionsAndPattern(coil) {
             if (coil.sectionsDescription != null) {
@@ -626,7 +625,9 @@ export default {
                         });
                     }
                 })
-                this.setPatternFromSections(sections);
+                // The whole order, wound once: an order typed over it is the one wound (ABT #3863, BENCH-24).
+                this.localData.pattern = sections;
+                this.localData.repetitions = 1;
                 // Whole percents that add up to exactly 100 (largest remainder). Each
                 // one rounded on its own could add up to 101, and the proportions input
                 // then took the excess out of the other windings (38/14/24/25 came back
@@ -803,10 +804,10 @@ export default {
                 // needs at least one turn) and a practical ceiling of 8.
                 order = order.filter((digit) => digit !== sourceDigit);
                 order.splice(order.indexOf(targetDigit) + 1, 0, sourceDigit);
-                this.localData.pattern = order.join('');
                 const minTurns = Math.min(...windings.map((winding) => winding.numberTurns ?? 1));
                 const repetitionsCap = Math.max(1, Math.min(8, minTurns));
-                this.localData.repetitions = Math.min(repetitionsCap, (this.localData.repetitions ?? 1) + 1);
+                this.localData.pattern = order.join('').repeat(Math.min(repetitionsCap, this.patternRepeats() * this.localData.repetitions + 1));
+                this.localData.repetitions = 1;
             }
             else {
                 return;
