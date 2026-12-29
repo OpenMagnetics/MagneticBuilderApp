@@ -81,6 +81,13 @@ export default {
         errorMessage(message) {
             reportNotice('ERROR', 'Winding Losses Over Frequency graph', message);
         },
+        // Another operating point: another excitation, so another curve (ABT #3851).
+        operatingPointIndex() {
+            this.loading = true;
+            this.recentChange = true;
+            if (this._triggerTimer) clearTimeout(this._triggerTimer);
+            this._triggerTimer = setTimeout(() => {this.tryToSweep(); }, 10);
+        },
         '$stateStore.graphParameters': {
             handler(newValue, oldValue) {
                 this.loading = true;

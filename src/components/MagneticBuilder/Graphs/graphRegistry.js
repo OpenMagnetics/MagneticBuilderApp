@@ -26,6 +26,9 @@ import MagnetizingInductanceOverDcBias from './MagnetizingInductanceOverDcBias.v
  * `parameters` says which range inputs the graph's parameter column shows; a
  * graph without it sweeps frequency. Over-temperature and over-DC-bias graphs
  * sweep their own variable instead, and the frequency range means nothing there.
+ *
+ * `perOperatingPoint` marks the graphs drawn for one operating point (the losses,
+ * which follow its excitation): the panel gives them the selected one (ABT #3851).
  */
 export const BUILDER_GRAPHS = {
     impedanceOverFrequency: {
@@ -52,16 +55,19 @@ export const BUILDER_GRAPHS = {
         label: 'Core Losses Over Frequency',
         component: CoreLossesOverFrequency,
         domain: 'core',
+        perOperatingPoint: true,
     },
     windingLossesOverFrequency: {
         label: 'Winding Losses Over Frequency',
         component: WindingLossesOverFrequency,
         domain: 'winding',
+        perOperatingPoint: true,
     },
     lossesOverFrequency: {
         label: 'Total Losses Over Frequency',
         component: LossesOverFrequency,
         domain: 'magnetic',
+        perOperatingPoint: true,
     },
     magnetizingInductanceOverFrequency: {
         label: 'Magnetizing Inductance Over Frequency',
@@ -89,6 +95,11 @@ export function graphParameters(key) {
         throw new Error(`Unknown builder graph "${key}"`);
     }
     return graph.parameters ?? { frequencyDependent: true };
+}
+
+/** Whether `key` is drawn for the selected operating point (see `perOperatingPoint` above). */
+export function graphUsesOperatingPoint(key) {
+    return BUILDER_GRAPHS[key]?.perOperatingPoint === true;
 }
 
 /** The component that draws `key`, or null when the key is unknown. */

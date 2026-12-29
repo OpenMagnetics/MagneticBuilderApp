@@ -92,6 +92,13 @@ export default {
         errorMessage(message) {
             reportNotice('ERROR', 'Losses Over Frequency graph', message);
         },
+        // Another operating point: another excitation, so another curve (ABT #3851).
+        operatingPointIndex() {
+            this.loading = true;
+            this.recentChange = true;
+            if (this._triggerTimer) clearTimeout(this._triggerTimer);
+            this._triggerTimer = setTimeout(() => {this.tryToSweep(); }, 10);
+        },
         '$stateStore.graphParameters': {
             handler(newValue, oldValue) {
                 this.loading = true;
@@ -180,7 +187,7 @@ export default {
                 this.forceUpdate += 1;
             });
 
-            this.taskQueueStore.sweepWindingLossesOverFrequency(this.masStore.mas.magnetic, this.masStore.mas.inputs.operatingPoints[this.operatingPointIndex], this.$stateStore.graphParameters.minimumFrequency, this.$stateStore.graphParameters.maximumFrequency, this.$stateStore.graphParameters.numberPoints, 25, this.$stateStore.graphParameters.xAxisMode, "Winding Losses over frequency").then((curve2D) => {
+            this.taskQueueStore.sweepWindingLossesOverFrequency(this.masStore.mas.magnetic, this.masStore.mas.inputs.operatingPoints[this.operatingPointIndex], this.$stateStore.graphParameters.minimumFrequency, this.$stateStore.graphParameters.maximumFrequency, this.$stateStore.graphParameters.numberPoints, ambientTemperature, this.$stateStore.graphParameters.xAxisMode, "Winding Losses over frequency").then((curve2D) => {
                     this.lossesOverFrequencyData[1].data = {
                         x: curve2D.xPoints,
                         y: curve2D.yPoints,

@@ -1,7 +1,7 @@
 <script setup>
 import GraphCommonParameters from './Graphs/GraphCommonParameters.vue'
 import ElementFromList from '/WebSharedComponents/DataInput/ElementFromList.vue'
-import { BUILDER_GRAPHS, graphComponent, graphLabels, graphParameters } from './Graphs/graphRegistry.js'
+import { BUILDER_GRAPHS, graphComponent, graphLabels, graphParameters, graphUsesOperatingPoint } from './Graphs/graphRegistry.js'
 </script>
 
 <script>
@@ -161,6 +161,7 @@ export default {
                 :dataTestLabel="dataTestLabel"
                 :masStore="masStore"
                 :compact="compact"
+                v-bind="graphUsesOperatingPoint(effectiveGraph) ? { operatingPointIndex } : {}"
             >
                 <!--
                     The v-if goes on the TEMPLATE, not on the component: a slot
