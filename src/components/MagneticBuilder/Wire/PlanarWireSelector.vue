@@ -11,6 +11,7 @@ import { toTitleCase, checkAndFixMas, deepCopy } from '/WebSharedComponents/asse
 import { useHistoryStore } from '../../../stores/history'
 import { tooltipsMagneticBuilder } from '/WebSharedComponents/assets/js/texts.js'
 import { useTaskQueueStore } from '../../../stores/taskQueue'
+import { mergeAdvisedWindings, WINDINGS_CHANGED_WHILE_ADVISING } from './advisedWindings.js'
 </script>
 
 <script>
@@ -253,27 +254,41 @@ export default {
             this.refusedAdvisingAll = advisingAll;
             return this.currentSignRefusal != null;
         },
+        // The advised windings on the design as it is now (advisedWindings.js), or null, said in the panel, when the
+        // answer is about other windings than the design's.
+        advisedOnCurrentDesign(asked, advised) {
+            const merged = mergeAdvisedWindings(asked, this.masStore.mas.magnetic.coil.functionalDescription, advised);
+            if (merged == null) {
+                this.errorMessage = WINDINGS_CHANGED_WHILE_ADVISING;
+                setTimeout(() => {this.errorMessage = ""}, 10000);
+                this.loading = false;
+            }
+            return merged;
+        },
         adviseAllWires() {
             this.taskQueueStore.updateSettings((settings) => {
                 settings["coilMaximumLayersPlanar"] = 24;
             }).then(() => {
 
+                const asked = deepCopy(this.masStore.mas.magnetic.coil.functionalDescription);
                 this.taskQueueStore.adviseAllWires(this.masStore.mas)
                 .then(async (coil) => {
                     // An answer that lands while the windings are being switched waits for it, instead of being dropped (ABT #3861).
                     await this.taskQueueStore.windingSwitchSettled();
                     this.errorMessage = "";
                     if (!this.taskQueueStore.windingIndexChangeBlock) {
-                        this.masStore.mas.magnetic.coil = coil;
-                        this.assignLocalData(coil.functionalDescription[this.windingIndex].wire);
-                        // Don't clean coil here - the advised coil already has valid layers/turns
+                        const merged = this.advisedOnCurrentDesign(asked, coil.functionalDescription);
+                        if (merged == null) return;
+                        const wire = merged.functionalDescription[this.windingIndex].wire;
+                        this.storeAdvisedCoil(coil, merged);
+                        this.assignLocalData(wire);
                         this.$emit("wireUpdated", this.windingIndex);
 
                         this.$stateStore.wire2DVisualizerState.plotCurrentViews = {};
                         setTimeout(() => this.loading = false, 100);
 
                         // Trigger rewinding and resimulation
-                        this.taskQueueStore.newWireCreated(true, coil.functionalDescription[this.windingIndex].wire, this.windingIndex);
+                        this.taskQueueStore.newWireCreated(true, wire, this.windingIndex);
                     }
 
                 })
@@ -289,25 +304,35 @@ export default {
                 })
                 })
         },
+        // The adviser's coil comes with its layers and turns. They are kept unless the windings were edited while it
+        // ran: then they are not this coil's, and it is wound again.
+        storeAdvisedCoil(coil, { functionalDescription, edited }) {
+            this.masStore.mas.magnetic.coil = { ...coil, functionalDescription };
+            if (edited) {
+                this.cleanCoil();
+            }
+        },
         adviseWire() {
             this.taskQueueStore.updateSettings((settings) => {
                 settings["coilMaximumLayersPlanar"] = 24;
             }).then(() => {
+                const asked = deepCopy(this.masStore.mas.magnetic.coil.functionalDescription);
                 this.taskQueueStore.adviseWire(this.masStore.mas, this.windingIndex)
                 .then(async (result) => {
                     // An answer that lands while the windings are being switched waits for it, instead of being dropped (ABT #3861).
                     await this.taskQueueStore.windingSwitchSettled();
                     this.errorMessage = "";
-                    const winding = result.winding;
                     const coil = result.coil;
-                    
+                    const merged = this.advisedOnCurrentDesign(asked, coil.functionalDescription);
+                    if (merged == null) return;
+                    const winding = merged.functionalDescription[this.windingIndex];
+
                     // Always update UI (localData) regardless of block
                     this.assignLocalData(winding.wire);
                     
                     // Only update coil and trigger actions if not blocked
                     if (!this.taskQueueStore.windingIndexChangeBlock) {
-                        this.masStore.mas.magnetic.coil = coil;
-                        // Don't clean coil here - the advised coil already has valid layers/turns
+                        this.storeAdvisedCoil(coil, merged);
                         this.$emit("wireUpdated", this.windingIndex);
 
                         this.$stateStore.wire2DVisualizerState.plotCurrentViews[this.windingIndex] = null;

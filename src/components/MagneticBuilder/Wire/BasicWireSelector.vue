@@ -14,6 +14,7 @@ import { deepCopy } from '/WebSharedComponents/assets/js/utils.js'
 import { useHistoryStore } from '../../../stores/history'
 import { tooltipsMagneticBuilder } from '/WebSharedComponents/assets/js/texts.js'
 import { useTaskQueueStore } from '../../../stores/taskQueue'
+import { mergeAdvisedWindings, WINDINGS_CHANGED_WHILE_ADVISING } from './advisedWindings.js'
 </script>
 
 <script>
@@ -610,27 +611,44 @@ export default {
             this.refusedAdvisingAll = advisingAll;
             return this.currentSignRefusal != null;
         },
+        // The advised windings on the design as it is now (advisedWindings.js), or null, said in the panel, when the
+        // answer is about other windings than the design's.
+        advisedOnCurrentDesign(asked, advised) {
+            const merged = mergeAdvisedWindings(asked, this.masStore.mas.magnetic.coil.functionalDescription, advised);
+            if (merged == null) {
+                this.errorMessage = WINDINGS_CHANGED_WHILE_ADVISING;
+                setTimeout(() => {this.errorMessage = ""}, 10000);
+                this.loading = false;
+            }
+            return merged;
+        },
         adviseAllWires() {
             if (this.masStore.mas.inputs.operatingPoints.length > 0) {
 
                 // this.taskQueueStore.checkAndFixMas(this.masStore.mas).then(() => {
                 // });
 
+                const asked = deepCopy(this.masStore.mas.magnetic.coil.functionalDescription);
                 this.taskQueueStore.adviseAllWires(this.masStore.mas)
                 .then(async (coil) => {
                     // An answer that lands while the windings are being switched waits for it, instead of being dropped (ABT #3861).
                     await this.taskQueueStore.windingSwitchSettled();
                     this.errorMessage = "";
                     
+                    const merged = this.advisedOnCurrentDesign(asked, coil.functionalDescription);
+                    if (merged == null) return;
+                    const wire = merged.functionalDescription[this.windingIndex].wire;
+
                     // Always update UI (localData) regardless of block
-                    this.assignLocalData(coil.functionalDescription[this.windingIndex].wire);
+                    this.assignLocalData(wire);
                     
                     // Only update coil and trigger actions if not blocked
                     if (!this.taskQueueStore.windingIndexChangeBlock) {
-                        this.masStore.mas.magnetic.coil.functionalDescription = coil.functionalDescription;
+                        this.masStore.mas.magnetic.coil.functionalDescription = merged.functionalDescription;
                         // Preserve sections/layers/turns layout from adviser (e.g. CMC spacers); only wipe if absent.
                         // The layers carry the interlayer insulation, which cannot be rebuilt from sections and turns (ABT #1892)
-                        if (coil.sectionsDescription) {
+                        // A layout wound for windings edited since is not this coil's: it is wound again (ABT #3862).
+                        if (coil.sectionsDescription && !merged.edited) {
                             this.masStore.mas.magnetic.coil.sectionsDescription = coil.sectionsDescription;
                             this.masStore.mas.magnetic.coil.layersDescription = coil.layersDescription ?? null;
                             this.masStore.mas.magnetic.coil.turnsDescription = coil.turnsDescription ?? null;
@@ -654,7 +672,7 @@ export default {
                         this.$stateStore.wire2DVisualizerState.plotCurrentViews = {};
 
                         // Trigger rewinding and resimulation
-                        this.taskQueueStore.newWireCreated(true, coil.functionalDescription[this.windingIndex].wire, this.windingIndex);
+                        this.taskQueueStore.newWireCreated(true, wire, this.windingIndex);
                     }
                     
                     setTimeout(() => this.loading = false, 100);
@@ -678,6 +696,7 @@ export default {
         },
         adviseWire() {
             if (this.masStore.mas.inputs.operatingPoints.length > 0) {
+                const asked = deepCopy(this.masStore.mas.magnetic.coil.functionalDescription);
                 this.taskQueueStore.adviseWire(this.masStore.mas, this.windingIndex)
                 .then(async (result) => {
                     // An answer that lands while the windings are being switched waits for it, instead of being dropped (ABT #3861).
@@ -690,7 +709,10 @@ export default {
                     }
                     this.errorMessage = "";
                     
-                    const winding = result.winding;
+                    // Only this winding is taken from the answer (below), with what was edited since kept.
+                    const merged = this.advisedOnCurrentDesign(asked, result.coil.functionalDescription);
+                    if (merged == null) return;
+                    const winding = merged.functionalDescription[this.windingIndex];
                     
                     // Always update UI (localData) regardless of block
                     this.assignLocalData(winding.wire);
@@ -710,7 +732,7 @@ export default {
                         const otherWindingsUnchanged = result.coil?.functionalDescription?.length == this.masStore.mas.magnetic.coil.functionalDescription.length &&
                             result.coil.functionalDescription.every((advised, index) => index == this.windingIndex ||
                                 windingKey(advised) == windingKey(this.masStore.mas.magnetic.coil.functionalDescription[index]));
-                        if (result.coil?.sectionsDescription && otherWindingsUnchanged) {
+                        if (result.coil?.sectionsDescription && otherWindingsUnchanged && !merged.edited) {
                             this.masStore.mas.magnetic.coil.sectionsDescription = result.coil.sectionsDescription;
                             this.masStore.mas.magnetic.coil.layersDescription = result.coil.layersDescription ?? null;
                             this.masStore.mas.magnetic.coil.turnsDescription = result.coil.turnsDescription ?? null;

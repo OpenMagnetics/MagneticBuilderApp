@@ -274,6 +274,7 @@ export default {
                 settings["coilMaximumLayersPlanar"] = 24;
             }).then(() => {
                 const inputCoil = deepCopy(this.masStore.mas.magnetic.coil);
+                const windingAskedWith = this.windInputsKey();
 
                 const stackUp = [];
                 this.localData.stackUp.split('').forEach((char, index) => {
@@ -305,6 +306,7 @@ export default {
 
                     this.taskQueueStore.windPlanar(inputCoil, stackUp, this.localData.borderToWireDistance, this.localData.clearancePerWinding, this.localData.insulationThicknessPerLayer, this.localData.coreToLayerDistance)
                     .then((coil) => {
+                        if (this.windAgainIfEdited(windingAskedWith)) return;
                         useCoilRefusalsStore().accepted(this.masStore.$id, CoilRefusalSource.Wind);
                         this.masStore.mas.magnetic.coil = coil;
                         this.assignLocalData(this.masStore.mas.magnetic);
@@ -316,6 +318,7 @@ export default {
 
                     })
                     .catch(error => {
+                        if (this.windAgainIfEdited(windingAskedWith)) return;
                         this.tryingToSend = false;
                         useCoilRefusalsStore().refused(this.masStore.$id, CoilRefusalSource.Wind, error);
                         console.error(error);
@@ -330,6 +333,23 @@ export default {
                 this.tryingToSend = false;
                 console.error(error);
             })
+        },
+        // Everything a wind reads that can be edited while it runs.
+        windInputsKey() {
+            return JSON.stringify([this.masStore.mas.magnetic.coil.functionalDescription, this.masStore.mas.magnetic.core.functionalDescription, this.localData]);
+        },
+        // A wind takes a while and a request made meanwhile is dropped (tryingToSend), so an answer to inputs that were
+        // edited since is about the old ones: storing it put them back over the edit. The coil is wound again
+        // instead, as the wound panel does (ABT #3862).
+        windAgainIfEdited(windingAskedWith) {
+            if (this.windInputsKey() === windingAskedWith) {
+                return false;
+            }
+            this.tryingToSend = false;
+            if (!this._isUnmounted) {
+                this.tryToWind();
+            }
+            return true;
         },
         windingsKey() {
             return JSON.stringify([this.masStore.mas.magnetic.coil.functionalDescription, this.masStore.mas.inputs.designRequirements.wiringTechnology]);

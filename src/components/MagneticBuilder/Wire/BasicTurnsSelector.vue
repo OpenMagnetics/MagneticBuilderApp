@@ -158,14 +158,16 @@ export default {
             this.forceUpdate += 1;
         },
         assignTurns() {
-            if (!this.blockingRebounds && !this.taskQueueStore.windingIndexChangeBlock) {
+            if (!this.blockingRebounds) {
                 // Only what was changed in this panel is written. The rest is a copy read up to 100 ms ago (as the
                 // panel opened, say), and writing it back undid a change made to the design meanwhile (ABT #4000);
                 // the panel takes the design's value instead.
                 const winding = this.masStore.mas.magnetic.coil.functionalDescription[this.windingIndex];
+                let edited = false;
                 for (const field of ["numberTurns", "numberParallels"]) {
                     if (this.localData[field] !== this.winding[field]) {
                         winding[field] = this.localData[field];
+                        edited = true;
                     }
                 }
                 if (this.localData["numberTurns"] !== winding.numberTurns || this.localData["numberParallels"] !== winding.numberParallels) {
@@ -174,7 +176,15 @@ export default {
                 this.winding = { ...this.localData };
                 this.tryingToAssign = false;
                 this.$emit("turnsUpdated", this.windingIndex);
-                this.taskQueueStore.numberTurnsUpdated(true);
+                if (!this.taskQueueStore.windingIndexChangeBlock) {
+                    this.taskQueueStore.numberTurnsUpdated(true);
+                }
+                else if (edited) {
+                    // Edited just before a switch to another winding: the turns are this winding's (written above),
+                    // and the coil is wound with them once the switch block lifts, as for a wire (ABT #3862).
+                    this.cleanCoil();
+                    this.taskQueueStore.windingSwitchSettled().then(() => this.taskQueueStore.numberTurnsUpdated(true));
+                }
             }
             else {
                 this.tryingToAssign = false;

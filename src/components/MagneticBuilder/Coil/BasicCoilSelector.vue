@@ -1098,7 +1098,15 @@ export default {
             this.placingWinding = true;
             try {
                 const coreColumns = this.masStore.mas.magnetic.core?.processedDescription?.columns ?? null;
+                const windingsAtStart = JSON.stringify(this.masStore.mas.magnetic.coil.functionalDescription);
                 const rewound = await this.taskQueueStore.rewindLayersAndTurns(coil, coreColumns);
+                if (JSON.stringify(this.masStore.mas.magnetic.coil.functionalDescription) !== windingsAtStart) {
+                    // The windings were edited meanwhile: this answer is about the old ones and would put them back.
+                    // The drawn rectangles are pinned, so a wind of the current coil keeps them (ABT #3862).
+                    this.oldMagneticCoilHash = null;
+                    this.tryToWind();
+                    return;
+                }
                 const existingBobbin = this.masStore.mas.magnetic.coil.bobbin;
                 this.masStore.mas.magnetic.coil = rewound;
                 this.masStore.mas.magnetic.coil.bobbin = existingBobbin;
