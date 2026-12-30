@@ -320,6 +320,8 @@ export default {
         // The bench lists the families the classic builder still hides but the bench handles (ui, ut, pqi).
         // Set before the core panels (children, mounted first) list their families.
         this.taskQueueStore.benchFamiliesShownSet(true);
+        // A wound design opened on the bench is drawn before it is simulated, as one wound here is (ABT #4339).
+        if (this.showsGeometry && this.masStore.mas.magnetic?.coil?.turnsDescription != null) this.taskQueueStore.coilDrawingDue(true);
     },
     mounted() {
         this.loadOfferedFamilies();

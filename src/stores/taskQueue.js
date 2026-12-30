@@ -967,6 +967,7 @@ export const useTaskQueueStore = defineStore('magneticBuilderTaskQueue', {
             try {
                 const mkf = await waitForMkf();
                 await mkf.ready;
+                await this.coilDrawingWentFirst();
 
                 let coreTemperatureDependantParametersData;
                 let magnetizingInductance;

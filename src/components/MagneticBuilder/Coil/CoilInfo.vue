@@ -18,7 +18,7 @@ import * as Defaults from '/WebSharedComponents/assets/js/defaults.js'
 import { reportNotice, noticesShownInline } from '/WebSharedComponents/assets/js/notices.js'
 import { engineMessageInFull, engineMessageFirstSentence } from '../engineMessage.js'
 import { describeCoreHold } from '../coreHold.js'
-import { engineAbortMessage } from '/WebSharedComponents/assets/js/mkfRuntime.js'
+import { currentEngineSettings, engineAbortMessage } from '/WebSharedComponents/assets/js/mkfRuntime.js'
 import { coreInfoModels } from '../Core/coreInfoModels.js'
 import { currentSignRefusalOf, CurrentSignCalculation } from '/WebSharedComponents/assets/js/currentSignRefusal.js'
 import * as windingFit from './windingFit.js'
@@ -99,6 +99,8 @@ export default {
             _simulateOnceWound: false,
             // Numbers the simulations asked for, so that a refusal can tell whether a later one is on its way.
             simulationRequest: 0,
+            // What the simulation on its way computes, or null. The page asks again for several reasons as it opens.
+            simulationRunning: null,
             // A/mm² in each winding's copper, of the design the outputs are for.
             currentDensityPerWinding: [],
             // On a held core: the core losses just before the hold (W), from the engine's core-loss calculation.
@@ -514,6 +516,11 @@ export default {
                 // coreProcessed event simulates again once it is back.
                 const coreReady = this.masStore.mas.magnetic.core?.processedDescription?.effectiveParameters != null;
                 const coilReady = coreReady && coil.turnsDescription != null && coil.layersDescription != null;
+                const asked = JSON.stringify([inputsString, magneticsString, modelsString, currentEngineSettings()]);
+                if (coilReady && asked === this.simulationRunning) {
+                    // The same simulation is on its way: its answer is this one's (ABT #4339).
+                    return;
+                }
                 if (coilReady && (inputsString != this.lastSimulatedInputs || magneticsString != this.lastSimulatedMagnetics || modelsString != this.lastSimulatedModels)) {
 
                     // The findings shown were for the design before this change.
@@ -521,7 +528,10 @@ export default {
                     useSimulationFindingsStore().simulationStarted(this.masStore.$id);
                     const simulatedDesign = designSignature(this.masStore.mas);
                     const request = ++this.simulationRequest;
-                    this.taskQueueStore.simulate(this.masStore.mas, modelsData).then((mas) => {
+                    this.simulationRunning = asked;
+                    this.taskQueueStore.simulate(this.masStore.mas, modelsData).finally(() => {
+                        if (request === this.simulationRequest) this.simulationRunning = null;
+                    }).then((mas) => {
 
                         this.lastSimulatedInputs = inputsString;
                         this.lastSimulatedMagnetics = magneticsString;

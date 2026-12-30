@@ -1,4 +1,5 @@
     <script setup>
+import { currentEngineSettings } from '/WebSharedComponents/assets/js/mkfRuntime.js'
 import { toTitleCase } from '/WebSharedComponents/assets/js/utils.js'
 import DimensionReadOnly from '/WebSharedComponents/DataInput/DimensionReadOnly.vue'
 import * as Defaults from '/WebSharedComponents/assets/js/defaults.js'
@@ -60,9 +61,12 @@ export default {
         // Number of the latest simulation asked for: an earlier one that answers later (it priced a design
         // since changed) must not replace its result.
         const simulationRequest = 0;
+        // What the calculation on its way computes, or null. The page asks again for several reasons as it opens.
+        const calculationRunning = null;
 
         return {
             simulationRequest,
+            calculationRunning,
             taskQueueStore,
             modelSettingsStore,
             coreTemperatureDependantParametersData,
@@ -339,8 +343,16 @@ export default {
             if (hasValidShape && material && material !== '' && 
                 gapping && Array.isArray(gapping) &&
                 operatingPoint?.conditions?.ambientTemperature != null) {
+                const asked = JSON.stringify([this.masStore.mas.magnetic, this.masStore.mas.inputs, this.operatingPointIndex, modelsData, currentEngineSettings()]);
+                if (asked === this.calculationRunning) {
+                    // The same calculation is on its way: its answer is this one's (ABT #4339).
+                    return;
+                }
                 const request = ++this.simulationRequest;
-                this.taskQueueStore.calculateCoreLosses(this.masStore.mas.magnetic, this.masStore.mas.inputs, this.operatingPointIndex, modelsData).then((data) => {
+                this.calculationRunning = asked;
+                this.taskQueueStore.calculateCoreLosses(this.masStore.mas.magnetic, this.masStore.mas.inputs, this.operatingPointIndex, modelsData).finally(() => {
+                    if (request === this.simulationRequest) this.calculationRunning = null;
+                }).then((data) => {
                     if (request !== this.simulationRequest) {
                         return;
                     }
