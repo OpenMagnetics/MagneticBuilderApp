@@ -10,8 +10,21 @@
  */
 export const Labels = Object.freeze({ OneLine: 'oneLine', TwoLines: 'twoLines', OnlyFocused: 'onlyFocused' });
 
+// What a name takes above and below its baseline, in pixels, with a little air.
+const ABOVE = 15;
+const BELOW = 6;
+
+function nameBox({ x, y, anchor, letter }, widths) {
+    const start = x - { start: 0, middle: widths[letter] / 2, end: widths[letter] }[anchor];
+    return { left: start, right: start + widths[letter], top: y - ABOVE, bottom: y + BELOW };
+}
+
+function covers(a, b) {
+    return a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+}
+
 /** box: { left, right, top, bottom, clear }, clear being the right edge of all that is drawn; width: the drawing's; values: { letter: metres }. labelWidths:
- * the widest name with its value and the widest name alone. -> { labels, lines: [{ letter, x1, y1, x2, y2, x, y, anchor, leads }] } */
+ * the widest name with its value, the widest name alone, and each name with its value by letter. -> { labels, lines: [{ letter, x1, y1, x2, y2, x, y, anchor, leads }] } */
 export function coreDimensionLines(family, values, box, width, labelWidths) {
     const { left, right, clear, top, bottom } = box;
     const middle = (left + right) / 2;
@@ -41,14 +54,20 @@ export function coreDimensionLines(family, values, box, width, labelWidths) {
         case 'molded': {
             const half = values.D * scale / 2;
             const inPost = middle + values.F * scale / 2 - 14;
-            // Every name is inside the body, which has the room for them.
-            return { labels: Labels.OneLine, lines: [
+            const others = [
                 across('A', top + 14, top + 32),
-                { letter: 'B', x1: left + 26, x2: left + 26, y1: top, y2: bottom, x: left + 36, y: bottom - 14, anchor: 'start', leads: [] },
                 across('F', centre, centre - 10),
                 across('E', centre + half + 12, centre + half + 30),
                 { letter: 'D', x1: inPost, x2: inPost, y1: centre - half, y2: centre + half, x: inPost - 8, y: centre + half * 0.6, anchor: 'end', leads: [] },
-            ] };
+            ];
+            // Every name is inside the body. The height's goes along its line to the lowest place the others leave free
+            // (ABT #4193); in a body too small for all of them only the dimension being typed is named.
+            const taken = others.map((line) => nameBox(line, labelWidths.byLetter));
+            const height = { letter: 'B', x1: left + 26, x2: left + 26, y1: top, y2: bottom, x: left + 36, y: bottom - 14, anchor: 'start', leads: [] };
+            const free = (y) => !taken.some((other) => covers(other, nameBox({ ...height, y }, labelWidths.byLetter)));
+            while (!free(height.y) && height.y - ABOVE > top) height.y -= 4;
+            const fits = free(height.y) && !taken.some((a, i) => taken.some((b, j) => j > i && covers(a, b)));
+            return { labels: fits ? Labels.OneLine : Labels.OnlyFocused, lines: [height, ...others] };
         }
         default:
             throw new Error(`No dimension lines are defined for the shape family '${family}'`);

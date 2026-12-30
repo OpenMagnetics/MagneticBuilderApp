@@ -81,8 +81,8 @@ export default {
             const { fontFamily, fontSize } = getComputedStyle(this.$refs.lettering);
             const pen = document.createElement('canvas').getContext('2d');
             pen.font = `700 ${fontSize} ${fontFamily}`;   // the focused one's, the widest
-            const widest = (words) => Math.max(...Object.values(texts).map((text) => pen.measureText(words(text)).width));
-            const labelWidths = { oneLine: widest(({ name, value }) => `${name} ${value}`), name: widest(({ name }) => name) };
+            const byLetter = Object.fromEntries(Object.entries(texts).map(([letter, { name, value }]) => [letter, pen.measureText(`${name} ${value}`).width]));
+            const labelWidths = { oneLine: Math.max(...Object.values(byLetter)), name: Math.max(...Object.values(texts).map(({ name }) => pen.measureText(name).width)), byLetter };
             const { labels, lines } = coreDimensionLines(family, values, box, origin.width, labelWidths);
             this.labels = labels;
             this.lines = lines.map((line) => ({ ...line, ...texts[line.letter] }));
