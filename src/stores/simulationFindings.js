@@ -72,16 +72,22 @@ export const useSimulationFindingsStore = defineStore("simulationFindings", () =
     }
 
     // MAS store id -> why MKF refused to simulate, and the designSignature it refused; null once a simulation starts.
+    // `stopped`: the engine never answered (it ran out of time or was restarted), which is no refusal (ABT #4322).
     const refusals = ref({});
 
-    function simulationRefused(masStoreId, signature, message) {
-        refusals.value = { ...refusals.value, [masStoreId]: { signature, message } };
+    function simulationRefused(masStoreId, signature, message, stopped = false) {
+        refusals.value = { ...refusals.value, [masStoreId]: { signature, message, stopped } };
     }
 
     /** The engine's reason for not simulating the design on screen, or null (ABT #3680). */
     function refusalOf(masStoreId, mas) {
         const refusal = refusals.value[masStoreId];
         return refusal != null && refusal.signature === designSignature(mas) ? refusal.message : null;
+    }
+
+    /** Whether the simulation of the design on screen was stopped before the engine answered. */
+    function simulationStopped(masStoreId, mas) {
+        return refusalOf(masStoreId, mas) != null && refusals.value[masStoreId].stopped;
     }
 
     /** `signature`: the design the outputs now held are for; null when the simulation failed and left none. */
@@ -98,5 +104,5 @@ export const useSimulationFindingsStore = defineStore("simulationFindings", () =
         return (simulating.value[masStoreId] ?? 0) > 0 ? 'simulating' : 'stale';
     }
 
-    return { findingsByMas, set, clear, of, answered, lossesBeforeHold, lossesBeforeHoldSet, lossesBeforeHoldOf, simulatedFor, simulating, simulationStarted, simulationEnded, outputsState, refusals, simulationRefused, refusalOf };
+    return { findingsByMas, set, clear, of, answered, lossesBeforeHold, lossesBeforeHoldSet, lossesBeforeHoldOf, simulatedFor, simulating, simulationStarted, simulationEnded, outputsState, refusals, simulationRefused, refusalOf, simulationStopped };
 });

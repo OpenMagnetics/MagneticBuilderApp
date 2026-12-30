@@ -55,6 +55,9 @@ export default {
         refused() {
             return this.findingsStore.refusalOf(this.masStore.$id, this.masStore.mas) != null;
         },
+        stopped() {
+            return this.findingsStore.simulationStopped(this.masStore.$id, this.masStore.mas);
+        },
         outputsState() {
             return this.findingsStore.outputsState(this.masStore.$id, this.masStore.mas);
         },
@@ -126,7 +129,7 @@ export default {
             No numbers yet: the flux of this drum returns through its shell, and the shell has no complete material.
         </p>
         <p v-else-if="refused" class="rstrip-note" role="status" :data-cy="dataTestLabel + '-Bench-Results-refused'">
-            No numbers: the engine could not simulate this design. The spec sheet gives its reason.
+            {{ stopped ? 'No numbers: the simulation was stopped before it finished.' : 'No numbers: the engine could not simulate this design.' }} The spec sheet gives its reason.
         </p>
     </div>
     </div>

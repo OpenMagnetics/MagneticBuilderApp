@@ -108,7 +108,7 @@ export default {
             const refusals = this.coilRefusalsStore.of(this.masStore.$id).map((refusal) => ({
                 id: `refused-${refusal.source}`,
                 code: refusal.code,
-                name: 'The engine refused this coil',
+                name: refusal.stopped ? 'The engine was stopped before it finished this coil' : 'The engine refused this coil',
                 part: BenchPart.Arrangement,
                 verdict: Verdict.Fail,
                 statements: [{ operatingPointName: null, message: refusal.message }],
@@ -119,7 +119,9 @@ export default {
             if (refusedSimulation != null) {
                 refusals.push({
                     id: 'refused-simulation',
-                    name: 'The engine could not simulate this design',
+                    name: this.findingsStore.simulationStopped(this.masStore.$id, this.masStore.mas)
+                        ? 'The simulation was stopped before it finished'
+                        : 'The engine could not simulate this design',
                     part: null,
                     verdict: Verdict.Fail,
                     statements: [{ operatingPointName: null, message: engineMessageInFull(refusedSimulation) }],

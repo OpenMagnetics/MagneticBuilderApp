@@ -18,6 +18,7 @@ import * as Defaults from '/WebSharedComponents/assets/js/defaults.js'
 import { reportNotice, noticesShownInline } from '/WebSharedComponents/assets/js/notices.js'
 import { engineMessageInFull, engineMessageFirstSentence } from '../engineMessage.js'
 import { describeCoreHold } from '../coreHold.js'
+import { engineAbortMessage } from '/WebSharedComponents/assets/js/mkfRuntime.js'
 import { coreInfoModels } from '../Core/coreInfoModels.js'
 import { currentSignRefusalOf, CurrentSignCalculation } from '/WebSharedComponents/assets/js/currentSignRefusal.js'
 import * as windingFit from './windingFit.js'
@@ -547,22 +548,30 @@ export default {
                         });
                     })
                     .catch(error => {
+                        // A later simulation answers for the design. An engine restart rejects the queued one before the
+                        // one that ran, so this one would overwrite its reason, or drop its outputs (ABT #4322).
+                        if (request !== this.simulationRequest) {
+                            useSimulationFindingsStore().simulationEnded(this.masStore.$id, null);
+                            return;
+                        }
                         const currentSignRefusal = currentSignRefusalOf(error);
                         // A current was refused that the design no longer has: the user inverted it, or edited it, while
-                        // this ran (ABT #3527). Offering to invert it would be about the old one. A later simulation on
-                        // its way answers instead; with none, it is asked for here, because a simulation that starts
-                        // during the inversion hides the offer, and then nobody hears that it is done.
-                        const superseded = request !== this.simulationRequest;
-                        if (currentSignRefusal != null && (superseded || designSignature(this.masStore.mas) !== simulatedDesign)) {
+                        // this ran (ABT #3527). Offering to invert it would be about the old one, and no later simulation
+                        // is on its way, so it is asked for here: one that starts during the inversion hides the offer,
+                        // and then nobody hears that it is done.
+                        if (currentSignRefusal != null && designSignature(this.masStore.mas) !== simulatedDesign) {
                             useSimulationFindingsStore().simulationEnded(this.masStore.$id, null);
                             // Asked of every panel, as the offer's own `inverted` does: the others were refused too.
-                            if (!superseded) this.$stateStore.resimulate();
+                            this.$stateStore.resimulate();
                             return;
                         }
                         // Show the real MKF error in the panel — a console-only
                         // error made simulation failures look like a silent hang.
-                        this.setSimulationError(error?.message || String(error), currentSignRefusal);
-                        useSimulationFindingsStore().simulationRefused(this.masStore.$id, simulatedDesign, error?.message || String(error));
+                        // A simulation the runtime stopped is not one MKF refused (ABT #4322): said as what it is.
+                        const stopped = engineAbortMessage(error, 'The simulation');
+                        const reason = stopped ?? (error?.message || String(error));
+                        this.setSimulationError(reason, currentSignRefusal);
+                        useSimulationFindingsStore().simulationRefused(this.masStore.$id, simulatedDesign, reason, stopped != null);
                         this.dataUptoDate = false;
                         // The stored outputs were computed for an earlier state of this
                         // design (a loaded file's, or the last edit's). Kept, they read as

@@ -376,9 +376,9 @@ export default {
             return component;
         },
         /** The engine could not draw the coil's geometry: a verdict on the design, kept until it can. */
-        geometryRefused(message) {
+        geometryRefused(message, error) {
             this.taskQueueStore.coilDrawingDue(false);
-            if (message) useCoilRefusalsStore().refused(this.masStore.$id, CoilRefusalSource.Drawing, message);
+            if (message) useCoilRefusalsStore().refused(this.masStore.$id, CoilRefusalSource.Drawing, error ?? message);
         },
         geometryDrawn() {
             this.geometryDrawings += 1;
@@ -725,7 +725,7 @@ export default {
                     >
                         <!-- The engine refused this coil: said where the drawing would be, not left empty. -->
                         <p v-if="mode === PLOT_MODES.BASIC && coilRefusals.length > 0" class="bench-refused" role="alert" :data-cy="dataTestLabel + '-Bench-refused'">
-                            The engine refused this coil. {{ coilRefusals[0].message }}
+                            <template v-if="!coilRefusals[0].stopped">The engine refused this coil. </template>{{ coilRefusals[0].message }}
                         </p>
                         <p v-if="mode === PLOT_MODES.BASIC && !hasCore" class="bench-note" :data-cy="dataTestLabel + '-Bench-no-core'">
                             The core is drawn here once it is chosen, then the coil as it is wound.
@@ -751,7 +751,7 @@ export default {
                             :backgroundColor="'var(--p-dark)'"
                             :textColor="'var(--p-white)'"
                             :loadingGif="$settingsStore.loadingGif"
-                            @errorInImage="mode === PLOT_MODES.BASIC && geometryRefused($event)"
+                            @errorInImage="(message, error) => mode === PLOT_MODES.BASIC && geometryRefused(message, error)"
                             @imageDrawn="mode === PLOT_MODES.BASIC && geometryDrawn()"
                         >
                             <template #temperature-withheld>
