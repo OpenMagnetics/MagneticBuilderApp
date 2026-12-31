@@ -215,8 +215,8 @@ export default {
         },
         windingOrderOptions() {
             return [
-                { value: 'U', label: 'Where the last one ended' },
-                { value: 'Z', label: this.toroidal ? 'Back over the top face' : 'Back at the first turn' },
+                { value: 'U', label: 'U, back and forth' },
+                { value: 'Z', label: this.toroidal ? 'Z, back over the top face' : 'Z, back to the start' },
             ];
         },
         /** The two margins of a section, by the walls they keep it away from. */
@@ -481,7 +481,7 @@ export default {
                     />
                     <Choice
                         class="arrange-wide"
-                        label="Each new layer starts"
+                        label="U or Z winding, from layer to layer"
                         :tooltip="tooltips.arrangeWindingOrder"
                         :options="windingOrderOptions"
                         :value="windingOrder"
