@@ -259,6 +259,11 @@ export default {
                 this.dataUptoDate = false;
             }
             after(() => {
+                // The coil is in the design now, and `wound` simulates it a moment later. Until then the numbers shown
+                // are an earlier state's, not none (ABT #4370).
+                if ((name == "wind" || name == "windPlanar") && this.enableAutoSimulation) {
+                    useSimulationFindingsStore().simulationDueSet(this.masStore.$id, true);
+                }
                 if (name == "wound" || name == "planarWound" || name == "coreShapeProcessed" || name == "coreMaterialProcessed" || name == "coreProcessed") {
                     if (args[0]) {
                         this.dataUptoDate = false;
@@ -272,6 +277,9 @@ export default {
                     else {
                         console.error(args[1])
                         this.dataUptoDate = false;
+                    }
+                    if (name == "wound" || name == "planarWound") {
+                        useSimulationFindingsStore().simulationDueSet(this.masStore.$id, false);
                     }
                 }
                 // When builder is ready with an existing design, run simulation
@@ -301,6 +309,7 @@ export default {
     beforeUnmount () {
         if (this._simTimer) clearTimeout(this._simTimer);
         if (this._waitTimer) clearTimeout(this._waitTimer);
+        useSimulationFindingsStore().simulationDueSet(this.masStore.$id, false);
         this.subscriptions.forEach((subscription) => {subscription();})
     },
     methods: {

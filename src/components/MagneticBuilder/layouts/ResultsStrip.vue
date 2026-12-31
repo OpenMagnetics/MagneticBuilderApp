@@ -41,7 +41,8 @@ export default {
         return {
             taskQueueStore: useTaskQueueStore(),
             findingsStore: useSimulationFindingsStore(),
-            maximumDimensions: null,
+            // The last box the engine gave, { signature, dimensions }: of the wound magnetic with that signature.
+            box: null,
             dimensionsError: null,
             SimulationNeeds,
         };
@@ -71,6 +72,11 @@ export default {
                     under: cell.value == null || cell.ambient == null ? null : overAmbient(cell.value, cell.ambient),
                 }));
         },
+        /** The box that goes with the outputs shown: this design's, or, with an earlier state's outputs, the last one known (ABT #4370). */
+        maximumDimensions() {
+            if (this.box == null) return null;
+            return this.outputsState === 'simulating' || this.box.signature === this.dimensionsSignature ? this.box.dimensions : null;
+        },
         /** What the box depends on: the wound magnetic. */
         dimensionsSignature() {
             const magnetic = this.masStore.mas?.magnetic;
@@ -92,12 +98,11 @@ export default {
             return lines.length > 0 ? lines.join('\n') : null;
         },
         async fetchDimensions(signature) {
-            this.maximumDimensions = null;
             this.dimensionsError = null;
             if (signature == null) return;
             try {
                 const dimensions = await this.taskQueueStore.getMaximumDimensions(this.masStore.mas.magnetic);
-                if (signature === this.dimensionsSignature) this.maximumDimensions = dimensions;
+                if (signature === this.dimensionsSignature) this.box = { signature, dimensions };
             } catch (error) {
                 if (signature === this.dimensionsSignature) this.dimensionsError = error?.message ?? String(error);
             }

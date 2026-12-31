@@ -66,6 +66,13 @@ export const useSimulationFindingsStore = defineStore("simulationFindings", () =
     const simulatedFor = ref({});
     const simulating = ref({});
 
+    // MAS store id -> whether a coil just wound is about to be simulated (ABT #4370).
+    const simulationDue = ref({});
+
+    function simulationDueSet(masStoreId, due) {
+        simulationDue.value = { ...simulationDue.value, [masStoreId]: due };
+    }
+
     function simulationStarted(masStoreId) {
         simulating.value = { ...simulating.value, [masStoreId]: (simulating.value[masStoreId] ?? 0) + 1 };
         refusals.value = { ...refusals.value, [masStoreId]: null };
@@ -98,11 +105,11 @@ export const useSimulationFindingsStore = defineStore("simulationFindings", () =
         simulatedFor.value = { ...simulatedFor.value, [masStoreId]: signature };
     }
 
-    /** 'current': the outputs are this design's; 'simulating': they are an earlier state's and a new simulation is on its way; 'stale': neither. */
+    /** 'current': the outputs are this design's; 'simulating': they are an earlier state's and a new simulation is on its way or about to start; 'stale': neither. */
     function outputsState(masStoreId, mas) {
         if (simulatedFor.value[masStoreId] != null && simulatedFor.value[masStoreId] === designSignature(mas)) return 'current';
-        return (simulating.value[masStoreId] ?? 0) > 0 ? 'simulating' : 'stale';
+        return (simulating.value[masStoreId] ?? 0) > 0 || simulationDue.value[masStoreId] === true ? 'simulating' : 'stale';
     }
 
-    return { findingsByMas, set, clear, of, answered, lossesBeforeHold, lossesBeforeHoldSet, lossesBeforeHoldOf, simulatedFor, simulating, simulationStarted, simulationEnded, outputsState, refusals, simulationRefused, refusalOf, simulationStopped };
+    return { findingsByMas, set, clear, of, answered, lossesBeforeHold, lossesBeforeHoldSet, lossesBeforeHoldOf, simulatedFor, simulating, simulationDue, simulationDueSet, simulationStarted, simulationEnded, outputsState, refusals, simulationRefused, refusalOf, simulationStopped };
 });
