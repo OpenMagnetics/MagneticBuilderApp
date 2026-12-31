@@ -844,7 +844,7 @@ export function wiresEqual(a, b) {
 
 // Winding-level metadata the gestures need: N-filar grouping + parallels +
 // the fields the engine's grouping constraints compare.
-function buildWindingMeta(coil) {
+export function buildWindingMeta(coil) {
     return (coil.functionalDescription ?? []).map((winding) => ({
         name: winding.name,
         woundWith: winding.woundWith ?? [],
@@ -975,4 +975,92 @@ export function pushNeighbourRects(rect, original, mode, others, windowRect, min
         }
     }
     return { rect: fromInterval(dragged, placed), pushed };
+}
+
+// Cosmetic alignment labels: the MAS enum values ('innerOrTop' /
+// 'outerOrBottom') are written so the C++ covers every case, but users think
+// in the concrete direction — and the SECTIONS alignment runs on the OPPOSITE
+// axis to the TURNS alignment. Overlapping sections stack radially, so their
+// alignment is inner/outer while the turns inside the (vertical) layers align
+// top/bottom; both swap for contiguous. The enum VALUES are never changed;
+// only the option text shown to the user.
+// invertRadial: windows wound around a LATERAL leg are reflected so the
+// winding hugs its leg — what the enum calls 'inner' physically lands on the
+// leg (outer) side there, so the radial labels swap.
+export function alignmentLabel(value, orientation, axis, invertRadial = false) {
+    const overlapping = (orientation ?? 'overlapping') === 'overlapping';
+    const vertical = axis === 'turns' ? overlapping : !overlapping;
+    if (value === 'innerOrTop') {
+        return vertical ? 'top' : (invertRadial ? 'outer' : 'inner');
+    }
+    if (value === 'outerOrBottom') {
+        return vertical ? 'bottom' : (invertRadial ? 'inner' : 'outer');
+    }
+    return value;
+}
+
+// The engine's grouping constraints (it throws loudly on violation): windings
+// wound together must share parallels and wire. Pre-checked here so the menu
+// can explain WHY instead of failing the wind. Isolation side is NOT a
+// blocker: winding two windings together means there is no barrier between
+// them, so grouping JOINS their isolation sides (the host unifies them).
+export function groupingBlockReasonOf(windings, sourceName, targetName) {
+    const source = windings.find((winding) => winding.name === sourceName);
+    const target = windings.find((winding) => winding.name === targetName);
+    if (source == null || target == null) {
+        return 'winding not found';
+    }
+    if (source.numberParallels !== target.numberParallels) {
+        return 'needs the same number of parallels on both windings';
+    }
+    if (!wiresEqual(source.wire, target.wire)) {
+        return 'needs the same wire on both windings';
+    }
+    return null;
+}
+
+/** The windings wound together, as lists of names: the union of their mutual woundWith lists. */
+export function windingGroupsOf(windings) {
+    const assigned = new Set();
+    const groups = [];
+    for (const winding of windings) {
+        if (assigned.has(winding.name) || winding.woundWith.length === 0) {
+            continue;
+        }
+        const members = [winding.name];
+        assigned.add(winding.name);
+        const queue = [...winding.woundWith];
+        while (queue.length > 0) {
+            const name = queue.pop();
+            if (assigned.has(name)) {
+                continue;
+            }
+            const meta = windings.find((candidate) => candidate.name === name);
+            if (meta == null) {
+                continue;
+            }
+            members.push(name);
+            assigned.add(name);
+            queue.push(...meta.woundWith);
+        }
+        if (members.length > 1) {
+            groups.push(members);
+        }
+    }
+    return groups;
+}
+
+/** A core leg by the side it is on. */
+export function columnLabelOf(columns, column) {
+    const laterals = columns.filter((candidate) => candidate.type === 'lateral');
+    if (column.type === 'central') {
+        // U-style cores have ONE lateral: their 'central' column is simply the
+        // other leg — name both by side. (Toroids never reach the leg UI.)
+        if (laterals.length === 1) {
+            const lateralCenterX = laterals[0].rect.x + laterals[0].rect.width / 2;
+            return column.rect.x + column.rect.width / 2 <= lateralCenterX ? 'Left leg' : 'Right leg';
+        }
+        return 'Center leg';
+    }
+    return column.rect.x + column.rect.width / 2 < 0 ? 'Left leg' : 'Right leg';
 }

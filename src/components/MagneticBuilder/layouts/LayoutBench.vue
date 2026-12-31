@@ -47,7 +47,11 @@ import { usePendingWindsStore } from '../../../stores/pendingWinds'
  * and narrows the cores the core editor offers. The physics views (P10): flux density in the core, core loss density
  * and wire losses on the canvas, from MKF's Painter.
  */
+// The coil's section as the arrangement's editor draws it, to be edited in place (the others are the engine's drawings).
+const ARRANGE = 'arrangement';
+
 const LENSES = {
+    [ARRANGE]: 'Arrangement',
     [PLOT_MODES.BASIC]: 'Geometry',
     [PLOT_MODES.MAGNETIC_FIELD]: 'H field',
     [PLOT_MODES.ELECTRIC_FIELD]: 'Electric field',
@@ -110,6 +114,11 @@ export default {
             viewOpen: false,
             lookFrom: LOOK_FROM.Section,
             lenses: [PLOT_MODES.BASIC],
+            ARRANGE,
+            // Where the arrangement's editor puts its drawing, and what that drawing shows.
+            arrangeHost: null,
+            arrangeShows: { colourByWinding: true, connections: true, field: false },
+            ARRANGE_SHOWS: { colourByWinding: 'Colour by winding', connections: 'Connections', field: 'H field behind' },
             dockTab: null,
             windingIndex: 0,
             fillingFactors: null,
@@ -251,6 +260,7 @@ export default {
         /** The views this design can be drawn in: temperature only with simulation, connections only with real winding. */
         availableLenses() {
             return Object.fromEntries(Object.entries(LENSES).filter(([mode]) => {
+                if (mode === ARRANGE) return this.arrangeable;
                 if (mode === PLOT_MODES.TEMPERATURE_FIELD) return this.enableTemperaturePlot && this.enableSimulation;
                 if (SIMULATED_LENSES.has(mode)) return this.enableSimulation;
                 if (mode === PLOT_MODES.CONNECTIONS_YZ) return this.realWinding;
@@ -266,6 +276,25 @@ export default {
             }[this.structureFolded ? BenchPart.Core : this.selectedPart];
             return Object.fromEntries(order.map((panel, index) => [panel, { order: index }]));
         },
+        /** Whether the arrangement is the part being edited, on a coil the canvas can edit (wound wire, not printed). */
+        arrangeable() {
+            const technology = this.masStore.mas?.inputs?.designRequirements?.wiringTechnology?.toLowerCase();
+            return this.enableCoil && !this.structureFolded && this.selectedPart === BenchPart.Arrangement && (technology == null || technology === 'wound');
+        },
+        arranging() {
+            return this.lookFrom === LOOK_FROM.Section && this.shownLenses.includes(ARRANGE);
+        },
+        /** The engine's drawings on the canvas, beside the arrangement when that is there too. */
+        drawnLenses() {
+            return this.shownLenses.filter((mode) => mode !== ARRANGE);
+        },
+        onCanvas() {
+            return {
+                drawIn: this.arranging ? this.arrangeHost : null,
+                shows: this.arrangeShows,
+                temperatureShown: this.lookFrom === LOOK_FROM.Section && this.shownLenses.includes(PLOT_MODES.TEMPERATURE_FIELD),
+            };
+        },
         shownLenses() {
             const shown = this.lenses.filter((mode) => mode in this.availableLenses);
             return shown.length > 0 ? shown : [PLOT_MODES.BASIC];
@@ -280,6 +309,11 @@ export default {
         },
     },
     watch: {
+        // Opening the arrangement makes the drawing the place to edit it; leaving it brings the engine's geometry back.
+        arrangeable(arrangeable) {
+            const [from, to] = arrangeable ? [PLOT_MODES.BASIC, ARRANGE] : [ARRANGE, PLOT_MODES.BASIC];
+            this.lenses = this.lenses.map((mode) => (mode === from ? to : mode));
+        },
         // The core editor offers the kind's families only.
         kindFilter: {
             handler(families) {
@@ -324,6 +358,7 @@ export default {
         if (this.showsGeometry && this.masStore.mas.magnetic?.coil?.turnsDescription != null) this.taskQueueStore.coilDrawingDue(true);
     },
     mounted() {
+        this.arrangeHost = this.$refs.arrangeHost;
         this.loadOfferedFamilies();
         // Another page of the flow asked for a part (Verify's "Go to").
         const requested = this.taskQueueStore.benchPartRequest;
@@ -434,8 +469,9 @@ export default {
             this.bringIntoView('part-' + part);
             if (view === BenchView.FitProblems) {
                 this.lookFrom = LOOK_FROM.Section;
-                this.lenses = [PLOT_MODES.BASIC];
                 this.dockTab = 'fit';
+                // The engine paints the problems on its geometry: shown once opening the part has settled the canvas.
+                this.$nextTick(() => { this.lenses = [PLOT_MODES.BASIC]; });
             }
         },
         chooseLens(mode) {
@@ -443,6 +479,16 @@ export default {
             this.lookFrom = LOOK_FROM.Section;
             this.lenses = this.lenses.length === 2 ? [this.lenses[0], mode] : [mode];
             if (this.lenses[0] === this.lenses[1]) this.lenses = [mode];
+        },
+        arrange() {
+            this.lookFrom = LOOK_FROM.Section;
+            this.lenses = [ARRANGE];
+        },
+        /** The temperature beside the arrangement, so a change is seen in both; alone where there is no room. */
+        showTemperature(shown) {
+            this.lookFrom = LOOK_FROM.Section;
+            if (!shown) this.lenses = [ARRANGE];
+            else this.lenses = onPhone() ? [PLOT_MODES.TEMPERATURE_FIELD] : [ARRANGE, PLOT_MODES.TEMPERATURE_FIELD];
         },
         toggleSideBySide() {
             if (this.lenses.length === 2) {
@@ -601,6 +647,9 @@ export default {
                             :operatingPointIndex="operatingPointIndex"
                             :showInterleavingOrder="showInterleavingOrder"
                             :enableTemperaturePlot="enableTemperaturePlot"
+                            :onCanvas="onCanvas"
+                            @arrange="arrange"
+                            @showTemperature="showTemperature"
                             @fillingFactorsChanged="fillingFactors = $event"
                         />
                         <p v-else class="bench-note">This builder has no coil editor.</p>
@@ -655,6 +704,21 @@ export default {
                                     :class="{ 'bench-lens-on': lookFrom === LOOK_FROM.Section && shownLenses.includes(mode) }"
                                     :data-cy="dataTestLabel + '-Bench-lens-' + mode"
                                     @click="chooseLens(mode)"
+                                >{{ label }}</button>
+                            </span>
+                        </div>
+                        <div v-if="arranging" class="bench-pop-row">
+                            <span class="bench-pop-label">On the arrangement</span>
+                            <span class="bench-lenses">
+                                <button
+                                    v-for="(label, key) in ARRANGE_SHOWS"
+                                    :key="key"
+                                    type="button"
+                                    class="bench-lens"
+                                    :class="{ 'bench-lens-on': arrangeShows[key] }"
+                                    :aria-pressed="arrangeShows[key]"
+                                    :data-cy="dataTestLabel + '-Bench-arrange-shows-' + key"
+                                    @click="arrangeShows[key] = !arrangeShows[key]"
                                 >{{ label }}</button>
                             </span>
                         </div>
@@ -718,9 +782,16 @@ export default {
                 <p v-else class="bench-note">The core is drawn here once it is complete. Still missing: {{ coreDraft.missing.join(', ') }}.</p>
             </div>
             <div v-show="coreDraft == null" class="bench-canvas" :data-cy="dataTestLabel + '-Bench-Canvas'">
+                <!-- Always here, as the arrangement's editor draws into it. -->
+                <div v-show="arranging" class="bench-drawing bench-arrange" :data-cy="dataTestLabel + '-Bench-drawing-' + ARRANGE">
+                    <p v-if="coilRefusals.length > 0" class="bench-refused" role="alert" :data-cy="dataTestLabel + '-Bench-arrange-refused'">
+                        <template v-if="!coilRefusals[0].stopped">The engine refused this coil. </template>{{ coilRefusals[0].message }}
+                    </p>
+                    <div ref="arrangeHost" class="bench-arrange-host"></div>
+                </div>
                 <template v-if="lookFrom === LOOK_FROM.Section">
                     <div
-                        v-for="mode in shownLenses"
+                        v-for="mode in drawnLenses"
                         :key="mode"
                         class="bench-drawing"
                         :data-cy="dataTestLabel + '-Bench-drawing-' + mode"
@@ -744,7 +815,7 @@ export default {
                             :enableHideOnFitting="enableSimulation"
                             :coilFits="true"
                             :plotModeInit="mode"
-                            :availablePlotModes="Object.keys(availableLenses)"
+                            :availablePlotModes="Object.keys(availableLenses).filter((mode) => mode !== ARRANGE)"
                             :wholeSection="true"
                             :followContainer="true"
                             :includeFringingInit="$stateStore.magnetic2DVisualizerState.includeFringing"
@@ -1246,6 +1317,15 @@ export default {
 }
 .bench-drawing:last-child {
     border-right: 0;
+}
+.bench-arrange {
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+}
+.bench-arrange-host {
+    flex: 1 1 0;
+    min-height: 0;
 }
 /* The editors' own buttons, without the glow and the pulse of the classic page: what is next is said by the bar's line. */
 .bench-editor :deep([class*="-config-header-btn"]) {

@@ -1127,6 +1127,9 @@ export default {
                 const existingBobbin = this.masStore.mas.magnetic.coil.bobbin;
                 this.masStore.mas.magnetic.coil = rewound;
                 this.masStore.mas.magnetic.coil.bobbin = existingBobbin;
+                // The layout the design was loaded with is gone: taking the drawn rectangle back asks for the same wind
+                // inputs as that layout, and has to wind, not keep what is there (ARR-4).
+                this.storedCoilLayoutStore.drop(this.masStore.$id);
                 this.recordingEnds();
                 const gesture = `studio:rect:${sectionName}`;
                 // Coalesced: successive reshapes of the same section collapse

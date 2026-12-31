@@ -8,7 +8,7 @@
 // P0 scope: read-only parity view + hover/selection + color-by-winding.
 // Gated by magneticBuilderSettings.enableWindingStudio.
 import { computed, ref, watch, onMounted, onBeforeUnmount } from 'vue';
-import { buildStudioModel, buildConnectionViews, windingColor, annularSectorPath, woundDistanceToAngleDeg, wiresEqual, needsPainterOutline, parsePainterFerriteOutline, pushNeighbourRects } from './geometry.js';
+import { buildStudioModel, buildConnectionViews, windingColor, annularSectorPath, woundDistanceToAngleDeg, alignmentLabel, columnLabelOf, groupingBlockReasonOf, windingGroupsOf, needsPainterOutline, parsePainterFerriteOutline, pushNeighbourRects } from './geometry.js';
 import { waitForMkf, applyRealWindingGeometrySetting } from '/WebSharedComponents/assets/js/mkfRuntime';
 import { useSettingsStore } from '/src/stores/settings';
 import { reportNotice } from '/WebSharedComponents/assets/js/notices.js';
@@ -91,6 +91,22 @@ const props = defineProps({
     windingStyleOverrides: {
         type: Object,
         default: () => ({}),
+    },
+    // Off where the host lays the settings out itself (the Build bench): only the windings' names and the
+    // drawing stay, as large as the place they are given, and what the drawing shows comes from `shows`.
+    toolbar: {
+        type: Boolean,
+        default: true,
+    },
+    // { colourByWinding, connections, field }, used without the toolbar; null leaves the studio's own.
+    shows: {
+        type: Object,
+        default: null,
+    },
+    // The section the host has selected (its name, null for none); undefined where the host does not follow it.
+    selected: {
+        type: String,
+        default: undefined,
     },
 });
 
@@ -217,6 +233,9 @@ const hoveredWinding = ref(null);
 const hoveredTurn = ref(null);
 const selectedSection = ref(null);
 const tooltip = ref(null); // {x, y, lines}
+watch(() => props.selected, (name) => {
+    if (name !== undefined) selectedSection.value = name;
+}, { immediate: true });
 
 const viewBox = computed(() => {
     const bounds = model.value.bounds;
@@ -397,6 +416,19 @@ function legendLeave() {
     hoveredWinding.value = null;
 }
 
+// Without the toolbar, one line says what can be done on the drawing now.
+const plainHint = computed(() => {
+    const toroidal = model.value.kind === 'toroidal';
+    if (transformTarget.value != null) {
+        return toroidal
+            ? 'Drag its edges to resize it, or its body to turn it around the ring.'
+            : 'Drag its edges to resize it, or its body to move it.';
+    }
+    return !toroidal && (model.value.core?.columns?.length ?? 0) > 1
+        ? 'Click a section to edit it. Drag a winding\'s name onto a leg to wind it there.'
+        : 'Click a section to edit it.';
+});
+
 // P1 fit indicator — pure DISPLAY geometry on the winder's output (section /
 // turn containment in their windows + the winder's own fillingFactor). No
 // physics is recomputed here; the winder remains the authority and throws on
@@ -559,24 +591,8 @@ function windingsAreGrouped(sourceName, targetName) {
     return meta != null && meta.woundWith.includes(targetName);
 }
 
-// The engine's grouping constraints (it throws loudly on violation): windings
-// wound together must share parallels and wire. Pre-checked here so the menu
-// can explain WHY instead of failing the wind. Isolation side is NOT a
-// blocker: winding two windings together means there is no barrier between
-// them, so grouping JOINS their isolation sides (the host unifies them).
 function groupingBlockReason(sourceName, targetName) {
-    const source = model.value.windings?.find((winding) => winding.name === sourceName);
-    const target = model.value.windings?.find((winding) => winding.name === targetName);
-    if (source == null || target == null) {
-        return 'winding not found';
-    }
-    if (source.numberParallels !== target.numberParallels) {
-        return 'needs the same number of parallels on both windings';
-    }
-    if (!wiresEqual(source.wire, target.wire)) {
-        return 'needs the same wire on both windings';
-    }
-    return null;
+    return groupingBlockReasonOf(model.value.windings ?? [], sourceName, targetName);
 }
 
 // ---------------------------------------------------------------------------
@@ -589,6 +605,12 @@ function groupingBlockReason(sourceName, targetName) {
 const PAINTER_PX_PER_MM = 30;
 const showField = ref(false);
 let fieldTimer = null;
+watch(() => props.shows, (shows) => {
+    if (shows == null) return;
+    colorByWinding.value = shows.colourByWinding;
+    showConnections.value = shows.connections;
+    showField.value = shows.field;
+}, { deep: true, immediate: true });
 
 const fieldImage = computed(() => {
     if (!showField.value || props.fieldOverlay == null) {
@@ -781,28 +803,6 @@ function endSectorBoundaryDrag() {
 // host to write into that window's bobbin entry and re-wind.
 // ---------------------------------------------------------------------------
 
-// Cosmetic alignment labels: the MAS enum values ('innerOrTop' /
-// 'outerOrBottom') are written so the C++ covers every case, but users think
-// in the concrete direction — and the SECTIONS alignment runs on the OPPOSITE
-// axis to the TURNS alignment. Overlapping sections stack radially, so their
-// alignment is inner/outer while the turns inside the (vertical) layers align
-// top/bottom; both swap for contiguous. The enum VALUES are never changed;
-// only the option text shown to the user.
-// invertRadial: windows wound around a LATERAL leg are reflected so the
-// winding hugs its leg — what the enum calls 'inner' physically lands on the
-// leg (outer) side there, so the radial labels swap.
-function alignmentLabel(value, orientation, axis, invertRadial = false) {
-    const overlapping = (orientation ?? 'overlapping') === 'overlapping';
-    const vertical = axis === 'turns' ? overlapping : !overlapping;
-    if (value === 'innerOrTop') {
-        return vertical ? 'top' : (invertRadial ? 'outer' : 'inner');
-    }
-    if (value === 'outerOrBottom') {
-        return vertical ? 'bottom' : (invertRadial ? 'inner' : 'outer');
-    }
-    return value;
-}
-
 // Does this winding window wrap a lateral leg (placements reflected)?
 function windowWrapsLateralLeg(windowIndex) {
     const window = model.value.windows.find((candidate) => candidate.index === windowIndex);
@@ -930,37 +930,7 @@ const GROUP_LINK_COLORS = ['#ffd166', '#06d6a0', '#4fd2ff', '#ef476f'];
 
 const groupsMenu = ref(null); // {rows: [[names...], ...], x, y}
 
-// Current partition from the mutual woundWith lists (union of links).
-const windingGroups = computed(() => {
-    const windings = model.value.windings ?? [];
-    const assigned = new Set();
-    const groups = [];
-    for (const winding of windings) {
-        if (assigned.has(winding.name) || winding.woundWith.length === 0) {
-            continue;
-        }
-        const members = [winding.name];
-        assigned.add(winding.name);
-        const queue = [...winding.woundWith];
-        while (queue.length > 0) {
-            const name = queue.pop();
-            if (assigned.has(name)) {
-                continue;
-            }
-            const meta = windings.find((candidate) => candidate.name === name);
-            if (meta == null) {
-                continue;
-            }
-            members.push(name);
-            assigned.add(name);
-            queue.push(...meta.woundWith);
-        }
-        if (members.length > 1) {
-            groups.push(members);
-        }
-    }
-    return groups;
-});
+const windingGroups = computed(() => windingGroupsOf(model.value.windings ?? []));
 
 function windingGroupIndex(windingName) {
     return windingGroups.value.findIndex((group) => group.includes(windingName));
@@ -1076,17 +1046,7 @@ onMounted(() => document.addEventListener('pointerdown', onDocumentPointerDown, 
 onBeforeUnmount(() => document.removeEventListener('pointerdown', onDocumentPointerDown, true));
 
 function columnLabel(column) {
-    const laterals = (model.value.core.columns ?? []).filter((candidate) => candidate.type === 'lateral');
-    if (column.type === 'central') {
-        // U-style cores have ONE lateral: their 'central' column is simply the
-        // other leg — name both by side. (Toroids never reach the leg UI.)
-        if (laterals.length === 1) {
-            const lateralCenterX = laterals[0].rect.x + laterals[0].rect.width / 2;
-            return column.rect.x + column.rect.width / 2 <= lateralCenterX ? 'Left leg' : 'Right leg';
-        }
-        return 'Center leg';
-    }
-    return column.rect.x + column.rect.width / 2 < 0 ? 'Left leg' : 'Right leg';
+    return columnLabelOf(model.value.core.columns ?? [], column);
 }
 
 // Windows are an implementation detail; users think in COLUMNS. Label each
@@ -1863,7 +1823,7 @@ function endTransformDrag() {
     <div v-if="maximized" class="winding-studio-backdrop" @click="maximized = false"></div>
     <div
         class="winding-studio"
-        :class="{ 'winding-studio-maximized': maximized }"
+        :class="{ 'winding-studio-maximized': maximized, 'winding-studio-plain': !toolbar }"
         :data-cy="dataTestLabel + '-WindingStudio'"
         :style="{ 'background-color': maximized ? undefined : backgroundColor, color: textColor }"
     >
@@ -1872,8 +1832,9 @@ function endTransformDrag() {
         </div>
         <template v-else>
             <div class="winding-studio-toolbar">
-                <span class="winding-studio-title">Winding Studio</span>
+                <span v-if="toolbar" class="winding-studio-title">Winding Studio</span>
                 <button
+                    v-if="toolbar"
                     type="button"
                     class="winding-studio-maximize"
                     :data-cy="dataTestLabel + '-WindingStudio-maximize'"
@@ -1907,7 +1868,8 @@ function endTransformDrag() {
                             class="winding-studio-chip-link"
                         >⛓</span>
                     </button>
-                    <span v-if="editable && !busy" class="winding-studio-hint">{{
+                    <span v-if="!toolbar && editable && !busy" class="winding-studio-hint" :data-cy="dataTestLabel + '-WindingStudio-hint'">{{ plainHint }}</span>
+                    <span v-else-if="editable && !busy" class="winding-studio-hint">{{
                         transformTarget != null
                             ? (model.kind === 'toroidal'
                                 ? 'custom sector — drag edges to reshape, body to rotate, click to deselect'
@@ -1919,7 +1881,7 @@ function endTransformDrag() {
                     <span v-if="busy" class="winding-studio-hint">winding…</span>
                 </div>
                 <span
-                    v-if="fitStatus != null"
+                    v-if="fitStatus != null && (toolbar || fitStatus.overflow)"
                     class="winding-studio-fit"
                     :class="fitStatus.overflow ? 'winding-studio-fit-bad' : 'winding-studio-fit-good'"
                     :data-cy="dataTestLabel + '-WindingStudio-fit'"
@@ -1928,7 +1890,7 @@ function endTransformDrag() {
                         v-if="fitStatus.worstFill > 0"> · fill {{ (fitStatus.worstFill * 100).toFixed(0) }}%</template>
                 </span>
                 <button
-                    v-if="editable && model.windingNames.length > 1"
+                    v-if="toolbar && editable && model.windingNames.length > 1"
                     type="button"
                     class="winding-studio-chip winding-studio-custom-chip"
                     :disabled="busy"
@@ -1937,7 +1899,7 @@ function endTransformDrag() {
                     @click="openGroupsMenu($event)"
                 >⛓ Groups</button>
                 <button
-                    v-if="editable"
+                    v-if="toolbar && editable"
                     type="button"
                     class="winding-studio-chip winding-studio-custom-chip"
                     :disabled="busy"
@@ -1949,7 +1911,7 @@ function endTransformDrag() {
                      in-plot gear intercepted the rotate/edge drags twice): one
                      chip per winding window, plus the selected section's. -->
                 <button
-                    v-for="window in (editable ? (model.kind === 'toroidal' ? [model.toroidalWindow] : model.windows) : [])"
+                    v-for="window in (toolbar && editable ? (model.kind === 'toroidal' ? [model.toroidalWindow] : model.windows) : [])"
                     :key="'window-gear' + window.index"
                     type="button"
                     class="winding-studio-chip winding-studio-custom-chip"
@@ -1958,7 +1920,7 @@ function endTransformDrag() {
                     @click="openWindowMenu(window, $event)"
                 >⚙ {{ windowLabel(window) }}</button>
                 <button
-                    v-if="editable && transformTarget != null"
+                    v-if="toolbar && editable && transformTarget != null"
                     type="button"
                     class="winding-studio-chip winding-studio-custom-chip"
                     :data-cy="dataTestLabel + '-WindingStudio-section-gear'"
@@ -1966,7 +1928,7 @@ function endTransformDrag() {
                     @click="openSectionMenu($event)"
                 >⚙ {{ transformTarget.name }}</button>
                 <button
-                    v-if="customCount > 0 && editable"
+                    v-if="toolbar && customCount > 0 && editable"
                     type="button"
                     class="winding-studio-chip winding-studio-custom-chip"
                     :data-cy="dataTestLabel + '-WindingStudio-clear-custom'"
@@ -1975,7 +1937,7 @@ function endTransformDrag() {
                 >
                     custom layout ({{ customCount }}) ✕
                 </button>
-                <label v-if="showCompactToggle && editable" class="winding-studio-toggle" title="Compaction pass on re-winds (drawn sections are never compacted)">
+                <label v-if="toolbar && showCompactToggle && editable" class="winding-studio-toggle" title="Compaction pass on re-winds (drawn sections are never compacted)">
                     <input
                         type="checkbox"
                         :checked="compact"
@@ -1984,7 +1946,7 @@ function endTransformDrag() {
                     />
                     Compact
                 </label>
-                <label class="winding-studio-toggle" title="Magnetic field map (painter) behind the cross-section">
+                <label v-if="toolbar" class="winding-studio-toggle" title="Magnetic field map (painter) behind the cross-section">
                     <input
                         v-model="showField"
                         type="checkbox"
@@ -1998,11 +1960,11 @@ function endTransformDrag() {
                      (ABT #2582 follow-up, seen in WS-21). -->
                 <span v-if="showField && fieldImage == null" class="winding-studio-hint">computing field…</span>
                 <span v-else-if="showField" class="winding-studio-hint winding-studio-hint-idle" aria-hidden="true" data-placeholder="computing field…"></span>
-                <label class="winding-studio-toggle">
+                <label v-if="toolbar" class="winding-studio-toggle">
                     <input v-model="colorByWinding" type="checkbox" />
                     Color by winding
                 </label>
-                <label class="winding-studio-toggle">
+                <label v-if="toolbar" class="winding-studio-toggle">
                     <input
                         v-model="showConnections"
                         type="checkbox"
@@ -2778,6 +2740,24 @@ function endTransformDrag() {
 }
 .winding-studio-maximized .winding-studio-svg {
     width: 100%;
+    height: 100%;
+    max-height: none;
+}
+.winding-studio-plain {
+    height: 100%;
+}
+.winding-studio-plain .winding-studio-toolbar {
+    font-size: 0.85rem;
+    padding-bottom: 0.4rem;
+}
+.winding-studio-plain .winding-studio-hint {
+    font-style: normal;
+}
+.winding-studio-plain .winding-studio-plot {
+    flex: 1;
+    min-height: 0;
+}
+.winding-studio-plain .winding-studio-svg {
     height: 100%;
     max-height: none;
 }

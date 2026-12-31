@@ -2,6 +2,7 @@
 import { withOwnMaterial } from '../Core/ownMaterial.js'
 import BasicCoilSelector from './BasicCoilSelector.vue'
 import PlanarCoilSelector from './PlanarCoilSelector.vue'
+import ArrangementEditor from './ArrangementEditor.vue'
 import { deepCopy } from '/WebSharedComponents/assets/js/utils.js'
 import { useTaskQueueStore } from '../../../stores/taskQueue'
 </script>
@@ -10,8 +11,13 @@ import { useTaskQueueStore } from '../../../stores/taskQueue'
 import { PLOT_MODES } from '/WebSharedComponents/Common/Magnetic2DVisualizer.vue'
 
 export default {
-    emits: ['fillingFactorsChanged'],
+    emits: ['fillingFactorsChanged', 'arrange', 'showTemperature'],
     props: {
+        /** The Build bench edits the arrangement on its own canvas: { drawIn, shows, temperatureShown }, see ArrangementEditor. */
+        onCanvas: {
+            type: Object,
+            default: null,
+        },
         /** Passed through: a layout may place the coil's numbers elsewhere. */
         showInfoPanel: {
             type: Boolean,
@@ -91,6 +97,11 @@ export default {
         }
     },
     computed: {
+        /** Wound wire, not a printed (planar) coil. */
+        isWound() {
+            const { wiringTechnology } = this.masStore.mas.inputs.designRequirements;
+            return wiringTechnology == null || wiringTechnology.toLowerCase() == 'wound';
+        },
         // The coil needs a bobbin, and a bobbin needs a complete core. A core with a
         // shape but no material yet (the isolated app lets a wire be chosen first) is
         // not processed and has only the "Dummy" bobbin placeholder; the coil panel
@@ -262,10 +273,29 @@ export default {
     <h5 v-if="missingWires" class="text-danger my-2">Select wires</h5>
     <div v-if="!missingWires && !missingMaterial && masStore.mas.magnetic.core != null && masStore.mas.magnetic.core.functionalDescription.shape != ''" class="container">
         <div class="row">
+            <ArrangementEditor
+                v-if="isWound && onCanvas != null"
+                :dataTestLabel="dataTestLabel"
+                :masStore="masStore"
+                :readOnly="readOnly"
+                :operatingPointIndex="operatingPointIndex"
+                :enableSimulation="enableSimulation"
+                :enableAutoSimulation="enableAutoSimulation"
+                :enableSubmenu="enableSubmenu"
+                :showInterleavingOrder="showInterleavingOrder"
+                :enableTemperaturePlot="enableTemperaturePlot"
+                :drawIn="onCanvas.drawIn"
+                :drawingShows="onCanvas.shows"
+                :temperatureShown="onCanvas.temperatureShown"
+                @fillingFactorsChanged="$emit('fillingFactorsChanged', $event)"
+                @fits="fits"
+                @arrange="$emit('arrange')"
+                @showTemperature="$emit('showTemperature', $event)"
+            />
             <BasicCoilSelector
                 :showInfoPanel="showInfoPanel"
                 @fillingFactorsChanged="$emit('fillingFactorsChanged', $event)"
-                v-if="(masStore.mas.inputs.designRequirements.wiringTechnology == null || masStore.mas.inputs.designRequirements.wiringTechnology.toLowerCase() == 'wound')"
+                v-else-if="isWound"
                 :masStore="masStore"
                 :readOnly="readOnly"
                 :operatingPointIndex="operatingPointIndex"

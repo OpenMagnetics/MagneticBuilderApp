@@ -31,6 +31,22 @@ export default {
             type: Boolean,
             default: false,
         },
+        // Without its card, inside another editor that has the section selected: 'thickness' shows the coil's two
+        // insulation thicknesses, 'margins' the margins of the section at sectionIndex.
+        plain: {
+            type: String,
+            default: null,
+            validator: (value) => ['thickness', 'margins'].includes(value),
+        },
+        sectionIndex: {
+            type: Number,
+            default: 0,
+        },
+        // The names of the two margins where the host knows which walls they are.
+        marginNames: {
+            type: Array,
+            default: () => ['Top Margin', 'Bottom Margin'],
+        },
     },
     data() {
         const taskQueueStore = useTaskQueueStore();
@@ -96,6 +112,12 @@ export default {
         },
     },
     watch: {
+        sectionIndex: {
+            immediate: true,
+            handler(sectionIndex) {
+                if (this.plain != null && sectionIndex !== this.selectedSectionIndex) this.sectionIndexChanged(sectionIndex);
+            },
+        },
         // The parent populates the section margins (assignLocalData) — for a
         // toroidal core the spacer is stored as the conduction sections' margin —
         // AFTER these Dimension inputs have read their value once. A Dimension
@@ -183,8 +205,8 @@ export default {
 </script>
 
 <template>
-    <div v-show="showInsulationOptions && masStore.mas.magnetic.coil.sectionsDescription != null" class="insulation-panel">
-        <div class="insulation-header">
+    <div v-show="showInsulationOptions && masStore.mas.magnetic.coil.sectionsDescription != null" :class="plain == null ? 'insulation-panel' : 'insulation-plain'">
+        <div v-if="plain == null" class="insulation-header">
             <div class="insulation-header-left">
                 <i class="pi pi-shield"></i>
                 <span>Insulation Settings</span>
@@ -199,12 +221,14 @@ export default {
             </button>
         </div>
 
-        <div class="insulation-body">
+        <div :class="plain == null ? 'insulation-body' : null">
             <Dimension
+                v-show="plain !== 'margins'"
+                v-tooltip="tooltipsMagneticBuilder.interlayerThickness"
                 :disabled="readOnly"
                 class="col-12 mb-2 text-left"
                 :name="'interlayerThickness'"
-                :replaceTitle="'Inter-layer ins. thickness'"
+                :replaceTitle="plain == null ? 'Inter-layer ins. thickness' : 'Insulation between layers'"
                 :unit="'m'"
                 :defaultZeroUnit="0.001"
                 :dataTestLabel="dataTestLabel + '-InterlayerThickness'"
@@ -225,10 +249,12 @@ export default {
                 @update="interlayerThicknessUpdated"
             />
             <Dimension
+                v-show="plain !== 'margins'"
+                v-tooltip="tooltipsMagneticBuilder.intersectionThickness"
                 :disabled="readOnly"
                 class="col-12 mb-2 text-left"
                 :name="'intersectionThickness'"
-                :replaceTitle="'Inter-section ins. thickness'"
+                :replaceTitle="plain == null ? 'Inter-section ins. thickness' : 'Insulation between sections'"
                 :unit="'m'"
                 :defaultZeroUnit="0.001"
                 :dataTestLabel="dataTestLabel + '-IntersectionThickness'"
@@ -250,17 +276,19 @@ export default {
             />
             
             <SectionSelector
+                v-if="plain == null"
                 :sectionIndex="selectedSectionIndex"
                 :masStore="masStore"
                 @sectionIndexChanged="sectionIndexChanged"
             />
 
             <Dimension
+                v-show="plain !== 'thickness'"
                 v-tooltip="topOrLeftMarginTooltip"
                 :disabled="readOnly"
                 class="col-12 mb-2 text-left"
                 :name="'topOrLeftMargin'"
-                :replaceTitle="'Top Margin'"
+                :replaceTitle="marginNames[0]"
                 :unit="'m'"
                 :defaultZeroUnit="0.001"
                 :dataTestLabel="dataTestLabel + '-TopOrLeftMargin'"
@@ -280,14 +308,15 @@ export default {
                 :textColor="$styleStore.magneticBuilder.inputTextColor"
                 @update="topOrInnerMarginUpdated(selectedSectionIndex)"
             />
-            <label :data-cy="dataTestLabel + '-TopOrLeftMarginErrorMessage'" class="text-danger m-0" style="font-size: 0.9em"> {{topOrLeftMarginErrorMessage}}</label>
+            <label v-show="plain !== 'thickness'" :data-cy="dataTestLabel + '-TopOrLeftMarginErrorMessage'" class="text-danger m-0" style="font-size: 0.9em"> {{topOrLeftMarginErrorMessage}}</label>
 
             <Dimension
+                v-show="plain !== 'thickness'"
                 v-tooltip="bottomOrRightMarginTooltip"
                 :disabled="readOnly"
                 class="col-12 mb-2 text-left"
                 :name="'bottomOrRightMargin'"
-                :replaceTitle="'Bottom Margin'"
+                :replaceTitle="marginNames[1]"
                 :unit="'m'"
                 :defaultZeroUnit="0.001"
                 :dataTestLabel="dataTestLabel + '-BottomOrRightMargin'"
@@ -307,7 +336,7 @@ export default {
                 :textColor="$styleStore.magneticBuilder.inputTextColor"
                 @update="bottomOrOuterMarginUpdated(selectedSectionIndex)"
             />
-            <label :data-cy="dataTestLabel + '-BottomOrRightMarginErrorMessage'" class="text-danger m-0" style="font-size: 0.9em"> {{bottomOrRightMarginErrorMessage}}</label>
+            <label v-show="plain !== 'thickness'" :data-cy="dataTestLabel + '-BottomOrRightMarginErrorMessage'" class="text-danger m-0" style="font-size: 0.9em"> {{bottomOrRightMarginErrorMessage}}</label>
         </div>
     </div>
 </template>
